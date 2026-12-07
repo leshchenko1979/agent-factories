@@ -3633,10 +3633,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
         )
     for _r in open_claims:
         print(
-            f"  open claim: n={_r.get('n')} {_r.get('subject')} claimed by "
-            f"{_r.get('actor')} — no close after it and no release naming it, so the "
-            f"ledger cannot tell in-flight work from withdrawn work. A withdrawal is "
-            f"recorded as a `release` naming this row"
+            f"  open claim: n={_r.get('n')} {_r.get('subject')} — stamped by "
+            f"{_r.get('actor')}, the WRITING lane's role (DERIVED from "
+            f"OPENCRABS_SESSION_ID), NOT necessarily the lane that took the work: where "
+            f"the authorization matrix does not admit the taker for `claim`, a peer "
+            f"stamps it on that lane's behalf. No close after it and no release naming "
+            f"it, so the ledger cannot tell in-flight work from withdrawn work. A "
+            f"withdrawal is recorded as a `release` naming this row"
         )
     for _r in orphan_releases:
         print(
