@@ -9,11 +9,51 @@ drifted and had no mechanism to hand it the update — the law corpus carried `v
 
 WHAT IT MOVES, AND WHY THOSE CLASSES. The `classes` map in the pin decides:
 `standalone` and `closure` are delivered (a tool and the modules it needs to run);
-`shared-surface` is delivered for the same reason and more urgently -- the file writes
-a box-wide store, so leaving a stale copy in place is what the census reds (#514);
-`seed` is NEVER written, because those are the factory's own law and data — its
+`shared-surface` is delivered TO A MEMBER THAT CARRIES IT — and never written to one that
+does not; `seed` is NEVER written, because those are the factory's own law and data — its
 `SKILL.md`, its `gates.json`, its exemption lists. An update that overwrote a declaration
 would destroy the thing the declaration exists to record.
+
+THE ANCHOR RULE (the `WITHHELD` verdict). `shared-surface` is a WRITE-TARGET class (#514,
+ruled at ledger n=3792): `TEMPLATE/tools/questions` writes `<profile home>/questions/open.json`,
+the box-wide register every factory's lane reads and writes. What the class MEANS is
+"if you carry it, it must be current" — it never meant "every member receives a copy". The
+measurement that settles the point: N copies is the hazard, and this transport was its
+manufacture, because every delivery re-wrote the file into any member that had deleted it.
+The fleet has since moved to ONE HOME — this repo's `TEMPLATE/tools/questions` is the only
+copy, and the box's live wires (the vpn answer backend, the systemd push unit, the ops
+`oc_questions` bridge tool) execute it — so a member that deletes its own stale copy does
+the safe thing, and the patrol's census reports ABSENT as the safe cell for this class.
+
+WITHHOLDING THE `shared-surface` PATH ALONE WOULD SHIP A HALF-CLOSURE. Its renderer
+(`questions-render.mjs`, class `standalone`) and its package declaration
+(`questions-render.package.json`, class `closure`) are ordinary delivered classes: a
+member carrying no instrument would still receive a renderer with nothing to render, and
+its own closure-integrity gate would red on a delivery it never asked for. So the kit
+declares ANCHORS: `kit_manifest.ANCHORED_SATELLITES` names each satellite and the anchor it
+follows, PER PATH and never by class — `TEMPLATE/tools/kit_pin.py` is classed `closure`
+and IS delivered, which a class-wide rule would break.
+
+`plan()` therefore emits `WITHHELD` for exactly two states, and both are checked BEFORE the
+ADD decision: (a) a `shared-surface` path the member does NOT carry — the kit never hands
+out a second copy of a box-wide writer; a member that DOES carry it is kept current
+normally, because the class means "if you carry it, it must be current"; and (b) a satellite
+whose anchor the member does not carry. `WITHHELD` is a printed row, never a silent skip: a
+silent exclusion is the failure this kit refuses, so the row carries its reason and the
+anchor it follows, `deliver()` counts it in the summary line, and both the dry run and a
+real run print the block.
+
+WHAT A BRAND-NEW FACTORY DOES FOR A WITHHELD PATH — two lawful paths, both reachable:
+
+  1. RESOLVE IT FROM THE SOURCE TREE, the default and the law. A one-home file is
+     referenced, never vendored: a new factory writes NO copy and runs the kit's own copy.
+     The box's live wires already do exactly this.
+  2. `--with-one-home-writers` — an EXPLICIT, one-shot bootstrap opt-in for a first
+     bootstrap where the new tree genuinely needs the file present locally to run (no
+     reachable source tree, an offline seed, a runtime that will not accept a reference).
+     It delivers the `shared-surface` path and unblocks its satellites for that run, and
+     says so on stdout. It is NOT the default: the copy is a second home, the census
+     reports it the moment it goes stale, and no later delivery refreshes it.
 
 WHY A LOCAL MODIFICATION IS SKIPPED, NOT OVERWRITTEN. A file whose bytes differ from the
 member's OWN pin is the member's deliberate work. Overwriting it would silently discard a
@@ -21,14 +61,16 @@ fork, so the bytes are left alone. The PIN then claims the MEMBER's digest for t
 rather than ours (#198): a pin claiming bytes this run deliberately did not write would red
 the member's gate on a state WE created. Their digest keeps their gate green and keeps the
 fork visible where it can be acted on -- the patrol compares this pin against OUR
-`registry/kit.json` and sees the divergence. The transport does not decide for them.
+`registry/kit.json` and sees the divergence. The transport does not decide for them. The
+same rule covers a WITHHELD row the member already carries: the pin claims THEIR digest,
+because a write never happened.
 
 WHY THE PIN MOVES WITH THE BYTES, ATOMICALLY. If the bytes moved and the pin did not, the
 member's own gate would red on a state WE created — the worst possible outcome, since it
 is indistinguishable from the member having broken something. Bytes and pin are written in
 one run, and the gate proves the pair.
 
-Run:  python3 tools/kit_deliver.py --to <factory-root> [--dry-run]
+Run:  python3 tools/kit_deliver.py --to <factory-root> [--dry-run] [--with-one-home-writers]
 Exit: 0 delivered (or would deliver) with no refusal; 1 a refusal or an unreadable target.
 """
 
@@ -48,9 +90,23 @@ import kit_manifest as KM  # noqa: E402
 import kit_pin as KP  # noqa: E402
 
 # The classes an update may write. `seed` is absent on purpose -- see the docstring.
-# `shared-surface` is PRESENT on purpose: it is a file every factory writes through, so
-# refusing to deliver it would leave the stale writer the census exists to report.
+# `shared-surface` STAYS PRESENT and is NOT removed: membership here is the DOOR through
+# which `plan()` reaches a path at all -- a class outside this tuple becomes
+# REFUSED-CLASS, a refusal that returns 1, and the census/patrol would lose its
+# "absent is the safe state" path. The withhold happens through the ANCHOR CHECK in
+# `plan()`, BEFORE the ADD decision: a `shared-surface` path is never written to a member
+# (ONE HOME, #514), and a declared satellite of one whose anchor the member does not carry
+# is withheld with it. `--with-one-home-writers` is the explicit bootstrap that turns that
+# off for one run -- see the module docstring.
 DELIVERED_CLASSES = ("standalone", "closure", "shared-surface")
+
+# The withhold verdict. `seed` and `DECLARATION` are refusals to write, `REFUSED-CLASS` is
+# a refusal to GUESS, and this one is a third fact: the kit knows exactly what the path is
+# and declines to hand it out. It is PRINTED and counted, never a silent skip.
+WITHHELD = "WITHHELD"
+
+# The write-target class, named once so the branch and the docstring agree.
+ONE_HOME_CLASS = "shared-surface"
 
 # What the plan says about each path. `seed` and `LOCAL-MODIFICATION` are both refusals
 # to write, but they are DIFFERENT facts and a reader must be able to tell them apart.
@@ -174,8 +230,47 @@ def _print_currency(cur: dict) -> None:
         print(f"  manifest agrees with the tree's bytes "
               f"({len(cur['changed']) + len(cur['missing']) + len(cur['unlisted'])} drift)")
 
-def plan(target: Path) -> dict:
-    """What an update WOULD do, per path. Pure: it reads, and writes nothing."""
+def _withheld_reason(target: Path, rel: str, cls: str, actual: str | None,
+                     files: dict, with_one_home: bool) -> str | None:
+    """The WHY text for a WITHHELD row, or None when this path may be delivered.
+
+    THE ANCHOR RULE, checked BEFORE the ADD decision and PRINTED rather than skipped.
+    Two independent reasons, both declared in `kit_manifest` (`SHARED_SURFACES` and
+    `ANCHORED_SATELLITES`, never a class):
+
+      (1) a declared SATELLITE whose anchor the member does not carry -- withholding the
+          anchor alone would ship a renderer with no instrument to render, the
+          half-closure this rule exists to refuse;
+      (2) a `shared-surface` WRITE TARGET the member does not carry -- the kit never hands
+          a member a SECOND copy of a box-wide writer (one home, #514). A member that DOES
+          carry it is judged normally below, because the class means "if you carry it, it
+          must be current", not "every member gets a copy".
+
+    `with_one_home` (`--with-one-home-writers`) lifts BOTH for one bootstrap run, and the
+    anchor that run is about to write counts as carried for its satellites.
+    """
+    anchor = KM.ANCHORED_SATELLITES.get(rel)
+    if anchor is not None:
+        anchor_local = KP.member_path(anchor)
+        carried = (target / anchor_local).is_file()
+        if not carried and with_one_home and anchor in files:
+            carried = True   # delivered in THIS run, so the pair arrives whole
+        if not carried:
+            return (f"its anchor {anchor_local} is not carried — a renderer with no "
+                    f"instrument is a half-closure the transport does not manufacture")
+    if cls == ONE_HOME_CLASS and actual is None and not with_one_home:
+        return ("a box-wide write target: the kit never writes it to a member — one home. "
+                "Resolve it from the kit's own copy; --with-one-home-writers is the "
+                "explicit one-shot bootstrap")
+    return None
+
+
+def plan(target: Path, with_one_home: bool = False) -> dict:
+    """What an update WOULD do, per path. Pure: it reads, and writes nothing.
+
+    `with_one_home` lifts the `shared-surface` withhold for one bootstrap run. The anchor
+    rule is checked BEFORE the ADD decision, and a withheld row PRINTS.
+    """
     files, classes, kit, note = source_state()
     pin_path, pin, problem = KP.vendored_pin_in(target)
     if pin is None:
@@ -196,6 +291,11 @@ def plan(target: Path) -> dict:
             continue
         p = target / local
         actual = KP.sha256_of(p) if p.is_file() else None
+        withheld = _withheld_reason(target, rel, cls, actual, files, with_one_home)
+        if withheld is not None:
+            rows.append({"rel": rel, "local": local, "verdict": WITHHELD, "cls": cls,
+                         "actual": actual, "why": withheld})
+            continue
         pinned = pin_files.get(rel)
         if actual is None:
             verdict, why = "ADD", "the factory does not carry it"
@@ -213,9 +313,9 @@ def plan(target: Path) -> dict:
             "retired": retired}
 
 
-def deliver(target: Path, dry_run: bool) -> int:
+def deliver(target: Path, dry_run: bool, with_one_home: bool = False) -> int:
     """Write the plan. Bytes and pin move together, or nothing moves."""
-    planned = plan(target)
+    planned = plan(target, with_one_home=with_one_home)
     if planned["problem"]:
         print(f"kit deliver: REFUSED — {planned['problem']}")
         return 1
@@ -238,13 +338,17 @@ def deliver(target: Path, dry_run: bool) -> int:
     skipped = [r for r in rows if r["verdict"] == "LOCAL-MODIFICATION"]
     declarations = [r for r in rows if r["verdict"] == "DECLARATION"]
     refused = [r for r in rows if r["verdict"] == "REFUSED-CLASS"]
+    withheld = [r for r in rows if r["verdict"] == WITHHELD]
 
     head = "would deliver" if dry_run else "delivering"
     print(f"kit deliver — {head} {planned['kit_version']} to {target}")
     print(f"  pin: {planned['pin_path']}  (was {planned['pin_version']})")
     print(f"  population {len(rows)} path(s): {len(written)} written, "
-          f"{len(skipped)} local fork(s) skipped, {len(declarations)} declaration(s) untouched, "
-          f"{len(refused)} refused")
+          f"{len(skipped)} local fork(s) skipped, {len(declarations)} declaration(s) "
+          f"untouched, {len(withheld)} withheld, {len(refused)} refused")
+    if with_one_home:
+        print("  --with-one-home-writers: EXPLICIT bootstrap opt-in — the shared-surface "
+              "write target(s) ARE written for this run, and every copy is a SECOND home")
 
     if refused:
         print("\nREFUSED (an unknown class is not a licence to guess):")
@@ -260,6 +364,20 @@ def deliver(target: Path, dry_run: bool) -> int:
         dst = target / r["local"]
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
+
+    if withheld:
+        anchored = [r for r in withheld if KM.ANCHORED_SATELLITES.get(r["rel"])]
+        print("\nWITHHELD — the kit declines to write these to this factory:")
+        for r in withheld:
+            anchor = KM.ANCHORED_SATELLITES.get(r["rel"])
+            if anchor:
+                print(f"  {WITHHELD} {r['local']}  ({r['cls']}) — follows an anchor the "
+                      f"factory does not carry: {KP.member_path(anchor)}")
+            else:
+                print(f"  {WITHHELD} {r['local']}  ({r['cls']}) — {r['why']}")
+        if anchored:
+            print("  (a satellite of an anchor the factory does not carry — a renderer "
+                  "with no instrument is the half-closure this rule refuses)")
 
     if skipped:
         print("\nSKIPPED — the factory's own work; its gate will name the divergence:")
@@ -292,6 +410,14 @@ def deliver(target: Path, dry_run: bool) -> int:
     # this pin against OUR registry/kit.json and sees the divergence.
     for r in skipped:
         merged_files[r["rel"]] = r["actual"]
+    # A WITHHELD path the member ACTUALLY CARRIES keeps the MEMBER's digest, for the same
+    # #198 reason a skipped fork does: nothing was written, so a pin claiming OUR digest
+    # would red the member's gate on a state this run did not create. A WITHHELD path the
+    # member does NOT carry keeps OUR digest -- absent is the population filter, never a
+    # verdict (`kit_pin.undeclared_divergence` skips what is not there).
+    for r in withheld:
+        if r.get("actual") is not None:
+            merged_files[r["rel"]] = r["actual"]
     for rel in planned["retired"]:
         merged_files[rel] = (pin.get("files") or {})[rel]
         merged_classes[rel] = (pin.get("classes") or {}).get(rel, "seed")
@@ -330,12 +456,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--to", required=True, help="the factory's repo root")
     parser.add_argument("--dry-run", action="store_true",
                         help="report the plan and write nothing")
+    parser.add_argument(
+        "--with-one-home-writers", action="store_true",
+        help=("EXPLICIT one-shot bootstrap: deliver the shared-surface write targets and "
+              "their satellites instead of withholding them. Never the default -- a "
+              "delivered copy is a SECOND home of a box-wide writer"),
+    )
     args = parser.parse_args(argv)
     target = Path(args.to).resolve()
     if not target.is_dir():
         print(f"kit deliver: REFUSED — {target} is not a directory")
         return 1
-    return deliver(target, args.dry_run)
+    return deliver(target, args.dry_run, with_one_home=args.with_one_home_writers)
 
 
 if __name__ == "__main__":
