@@ -49,6 +49,20 @@ DECLARATION = "TEMPLATE/registry/gates.example.json"
 # The factory's own data, in no manifest at all.
 OWN_DATA = "tools/actors.txt"
 
+# THE ANCHOR SPECIMENS. Three paths the fleet's ONE-HOME move is about, and the rule this
+# gate now carries: a `shared-surface` write target the member does not carry is WITHHELD
+# (never resurrected), and its satellites are withheld with it — a renderer with no
+# instrument is the half-closure the rule exists to refuse. Read from the manifest rather
+# than typed, so a re-class does not leave this gate asserting a stale fact.
+ANCHOR = "TEMPLATE/tools/questions"
+SATELLITES = (
+    "TEMPLATE/tools/questions-render.mjs",
+    "TEMPLATE/tools/questions-render.package.json",
+)
+# The specimen that PROVES the anchor map is per-path and not class-wide: classed `closure`,
+# and this gate requires that it still receives ADD/UPDATE.
+SPECIMEN = "TEMPLATE/tools/kit_pin.py"
+
 _failures: list[str] = []
 
 
@@ -127,6 +141,14 @@ def load_deliver():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def member_path(rel: str) -> str:
+    """The MEMBER's own relative path for a kit path -- asked of kit_pin, never re-typed."""
+    sys.path.insert(0, str(REPO / "tools"))
+    import kit_pin as KP  # noqa: PLC0415
+
+    return KP.member_path(rel)
 
 def _resolves_in_history(digest: str) -> bool:
     if not digest:
@@ -321,6 +343,120 @@ def main() -> int:
               "standing red (regenerate with tools/kit_manifest.py if this reds)",
               cur["manifest_problem"] is None,
               (cur["manifest_problem"] or "in agreement")[:90])
+
+    # ARM 7 — THE ANCHOR RULE (the ONE-HOME withhold). A member that carries NONE of
+    # the trio must get NONE of it: every withheld row prints, and nothing is written.
+    # This is the arm the whole change exists for — before it, `plan()` emitted ADD for
+    # all three and the next delivery resurrected the copies the fleet just deleted.
+    with tempfile.TemporaryDirectory() as tmp_anchor:
+        bare = Path(tmp_anchor) / "bare"
+        bare.mkdir()
+        build_fixture(bare)
+        # A member carrying none of the trio: the fixture never wrote them.
+        for rel in (ANCHOR,) + SATELLITES:
+            p = bare / rel[len("TEMPLATE/"):]
+            if p.exists():
+                p.unlink()
+        planned = KD.plan(bare)
+        rows = {r["rel"]: r for r in planned["rows"]}
+        check("ARM a: anchor absent + satellites absent -> the ANCHOR row is WITHHELD",
+              rows[ANCHOR]["verdict"] == KD.WITHHELD, rows[ANCHOR]["verdict"])
+        check("ARM a: every SATELLITE row is WITHHELD too (no half-closure)",
+              all(rows[s]["verdict"] == KD.WITHHELD for s in SATELLITES),
+              {s.split("/")[-1]: rows[s]["verdict"] for s in SATELLITES})
+        check("ARM a: the satellite's why NAMES its anchor",
+              all(member_path(ANCHOR) in rows[s]["why"] for s in SATELLITES),
+              rows[SATELLITES[0]]["why"][:80])
+
+        # ARM d — THE REGRESSION PROOF that the map is per-path, never class-wide:
+        # a `closure`-classed shipped file that is NOT a declared satellite still
+        # receives ADD, exactly as before.
+        rows2 = {r["rel"]: r for r in KD.plan(bare)["rows"]}
+        check("ARM d: a closure-classed NON-satellite is still DELIVERED (not class-wide)",
+              rows2[SPECIMEN]["verdict"] in KD.WRITTEN, rows2[SPECIMEN]["verdict"])
+
+        # ARM b — OVER-WITHHOLD CONTROL: a member that DOES carry the anchor still
+        # receives its satellites, so the rule withholds only what has no anchor.
+        anchor_local = bare / ANCHOR[len("TEMPLATE/"):]
+        anchor_local.parent.mkdir(parents=True, exist_ok=True)
+        anchor_local.write_bytes((REPO / ANCHOR).read_bytes())
+        rows3 = {r["rel"]: r for r in KD.plan(bare)["rows"]}
+        check("ARM b: anchor carried -> the satellites are DELIVERED (ADD), not withheld",
+              all(rows3[s]["verdict"] == "ADD" for s in SATELLITES),
+              {s.split("/")[-1]: rows3[s]["verdict"] for s in SATELLITES})
+        # ... and the carried anchor is JUDGED, not merely tolerated: the class means
+        # "if you carry it, it must be current", so a member holding the delivered bytes
+        # reads CURRENT rather than WITHHELD.
+        check("ARM b: a carried anchor is judged NORMALLY (same bytes -> CURRENT)",
+              rows3[ANCHOR]["verdict"] == "CURRENT", rows3[ANCHOR]["verdict"])
+
+        # ARM c — a member that carries a satellite but NOT its anchor: the row is
+        # WITHHELD and the member's bytes are LEFT ALONE (nothing deleted, nothing
+        # written) — the choice is CURRENT-vs-WITHHELD, and it is WITHHELD stated.
+        anchor_local.unlink()
+        sat_local = bare / SATELLITES[0][len("TEMPLATE/"):]
+        sat_local.parent.mkdir(parents=True, exist_ok=True)
+        sat_local.write_bytes(b"# a stale satellite copy\n")
+        rows4 = {r["rel"]: r for r in KD.plan(bare)["rows"]}
+        check("ARM c: satellite PRESENT without its anchor -> WITHHELD, bytes left alone",
+              rows4[SATELLITES[0]]["verdict"] == KD.WITHHELD
+              and sat_local.read_bytes() == b"# a stale satellite copy\n",
+              rows4[SATELLITES[0]]["verdict"])
+
+        # Back to "carries none of the trio", so the two runs below start from the state a
+        # member that deleted its copies is actually in.
+        sat_local.unlink()
+
+        # NEGATIVE CONTROL — the withhold is the DECLARATION, not an accident of the bytes.
+        # With the map and the one-home class removed, the SAME tree reads ADD for all
+        # three: without this, arm (a) could pass merely because plan() never says ADD.
+        kept_map, kept_cls = KD.KM.ANCHORED_SATELLITES, KD.ONE_HOME_CLASS
+        KD.KM.ANCHORED_SATELLITES, KD.ONE_HOME_CLASS = {}, "__no-such-class__"
+        try:
+            unmapped = {r["rel"]: r["verdict"] for r in KD.plan(bare)["rows"]}
+        finally:
+            KD.KM.ANCHORED_SATELLITES, KD.ONE_HOME_CLASS = kept_map, kept_cls
+        check("CONTROL: without the declaration the same tree reads ADD for all three",
+              all(unmapped[rel] == "ADD" for rel in (ANCHOR,) + SATELLITES),
+              {rel.split("/")[-1]: unmapped[rel] for rel in (ANCHOR,) + SATELLITES})
+
+        # ARM e — `--dry-run` PRINTS the WITHHELD block (captured stdout), and the
+        # population line reports the withheld COUNT (`3 withheld`).
+        r = run_tool(bare, "--dry-run")
+        check("ARM e: --dry-run prints the WITHHELD block, row per path",
+              r.returncode == 0 and "WITHHELD — the kit declines" in r.stdout
+              and all(rel[len("TEMPLATE/"):] in r.stdout
+                      for rel in (ANCHOR,) + SATELLITES),
+              [ln for ln in r.stdout.splitlines() if ln.startswith("  WITHHELD")][:1])
+        check("ARM e: the population line reports the withheld COUNT and 0 refused",
+              "3 withheld" in r.stdout and "0 refused" in r.stdout,
+              [ln for ln in r.stdout.splitlines() if "population" in ln][:1])
+        check("ARM e: the dry run WROTE NOTHING — the whole trio is still absent",
+              not any((bare / rel[len("TEMPLATE/"):]).exists()
+                      for rel in (ANCHOR,) + SATELLITES),
+              "anchor + 2 satellites still absent")
+
+        # AND THE BOOTSTRAP PATH IS REACHABLE FROM THE CLI: `--with-one-home-writers`
+        # delivers the anchor AND its satellites in one run and SAYS SO on stdout.
+        r = run_tool(bare, "--with-one-home-writers")
+        pin_w = json.loads((bare / "registry/kit.json").read_text(encoding="utf-8"))
+        check("the bootstrap opt-in delivers the anchor AND its satellites in ONE run",
+              r.returncode == 0
+              and all((bare / rel[len("TEMPLATE/"):]).is_file()
+                      for rel in (ANCHOR,) + SATELLITES)
+              and (bare / ANCHOR[len("TEMPLATE/"):]).read_bytes()
+              == (REPO / ANCHOR).read_bytes(),
+              [ln for ln in r.stdout.splitlines() if "population" in ln][:1])
+        check("the bootstrap run reports 0 withheld — the opt-in lifts the anchor rule",
+              "0 withheld" in r.stdout,
+              [ln for ln in r.stdout.splitlines() if "population" in ln][:1])
+        check("the bootstrap opt-in SAYS it is writing a second home",
+              "EXPLICIT bootstrap opt-in" in r.stdout and "SECOND home" in r.stdout,
+              [ln for ln in r.stdout.splitlines() if "with-one-home" in ln][:1])
+        check("the pin moved WITH the anchor it just wrote (no bytes-moved-pin-not)",
+              pin_w.get("source_kit_version") == facts["source_version"]
+              and pin_w["files"].get(ANCHOR) == facts["source_files"][ANCHOR],
+              f"pin engaged {pin_w.get('source_kit_version')}")
 
     # ARM 9 — HERMETICITY: nothing above touched our own tree.
     live_after = {p: sha(p) for p in (MANIFEST, TOOL, REPO / STALE)}

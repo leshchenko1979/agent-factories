@@ -360,6 +360,34 @@ SHARED_SURFACES = frozenset({
     "TEMPLATE/tools/questions",   # writes <profile home>/questions/open.json (box-wide)
 })
 
+# THE ANCHOR DECLARATION -- which shipped paths are a SHARED-SURFACE's satellite, and are
+# therefore NOT delivered to a member that does not carry its anchor.
+#
+# WHY THIS EXISTS, AND WHY IT IS NOT `shared-surface` CLASS-WIDE. #514 declared the anchor
+# (`TEMPLATE/tools/questions`) as a write target and the delivery transport kept handing it
+# out; the fleet has since moved to ONE HOME (this repo's `TEMPLATE/tools/questions` is the
+# single copy, and the box's live wires execute it). Delivering the anchor again would
+# manufacture the second writer the class exists to prevent. But withholding the anchor
+# ALONE ships a HALF-CLOSURE: the anchor's renderer (`questions-render.mjs`) and its
+# package declaration are classed `standalone` / `closure`, so they would still be ADDed to
+# a member that carries no instrument to render at all -- a renderer with no instrument,
+# which a member's own closure-integrity gate reds on.
+#
+# So membership here is DECLARED PER PATH, exactly as `SHARED_SURFACES` above is, and never
+# derived from a class. Making it `if cls == "closure"` would be wrong in both directions:
+# `TEMPLATE/tools/kit_pin.py` is classed `closure` and IS delivered (the meta-factory's own
+# delivery gate asserts it receives ADD/UPDATE), and a heuristic over file content is the
+# second copy of the manifest this module exists to avoid. One entry per satellite, each
+# naming its anchor's manifest path.
+#
+# The ANCHOR is not in this map: it is withheld by its own `SHARED_SURFACES` membership,
+# and this map answers the satellite question only. A satellite whose anchor a member does
+# not carry is WITHHELD -- the row prints with its anchor named, and nothing is written.
+ANCHORED_SATELLITES: dict[str, str] = {
+    "TEMPLATE/tools/questions-render.mjs": "TEMPLATE/tools/questions",
+    "TEMPLATE/tools/questions-render.package.json": "TEMPLATE/tools/questions",
+}
+
 CLASSES = ("standalone", "closure", "seed", "shared-surface")
 
 # THE RUNNABLE PREDICATE -- one home, consumed by `class_gaps` below and by
