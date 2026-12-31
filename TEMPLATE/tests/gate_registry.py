@@ -1352,15 +1352,20 @@ OPTIONAL_GATES: dict[str, str] = {
         "never match a hyphenated tool survived as its own headline red."
     ),
     "test_kit_questions_homes.py": (
-        "meta-factory-only (issue #188 step 2) — its POPULATION is the EXECUTING copy of "
-        "the questions register, which `/opt/questions/backend.py` resolves from the ops "
-        "profile's skill tree and which sits inside NO member root. A member has no second "
-        "home to compare, and this gate resolves that copy through `tools/kit_census.py`, "
-        "repo-side and unshipped, so it has neither the tool nor the population. It is this "
-        "factory's gate for the RETURN leg nothing owned: a fix landed on "
-        "`TEMPLATE/tools/questions` alone while the executing copy kept the pre-fix refusal "
-        "for two days (#183 -> #188). Its predicate is a SUBSET, so byte-identity PASSES — "
-        "the gate stays green once the Toolsmith's owner-ordered adoption completes."
+        "meta-factory-only (issue #188 step 2) — its POPULATION is the copy of the "
+        "questions register an owner's tap EXECUTES, which `/opt/questions/backend.py` "
+        "resolves through `tools/kit_census.py`, repo-side and unshipped. A member has no "
+        "such copy, so it has neither the tool nor the population. It was this factory's "
+        "gate for the RETURN leg nothing owned: a fix landed on "
+        "`TEMPLATE/tools/questions` alone while a second, per-profile copy kept the "
+        "pre-fix refusal for two days (#183 -> #188). Since 2026-12-31 the register has ONE "
+        "home: the store moved to `~/oc-questions/state` (ONE_HOME_STORE), opencrabs-dev "
+        "was de-vendored (#460) and `/root/opencrabs-skill` does not exist, so the copy the "
+        "tap executes IS `TEMPLATE/tools/questions`. Its two-home line-by-line diff is "
+        "therefore retired and the gate asserts the ONE-HOME IDENTITY instead: exactly one "
+        "candidate, that candidate IS the template home and lies UNDER `TEMPLATE/tools`, "
+        "and it is an executable regular file — a path outside that directory is a RED "
+        "naming the path, which is what catches a second home coming back."
     ),
 }
 

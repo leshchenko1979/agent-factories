@@ -61,18 +61,14 @@ def _questions_homes_repo(root: Path, kind: str) -> Path:
         "in-step": (
             'print("template home : TEMPLATE/tools/questions (100 B)")\n'
             'print("executing home: /tmp/probe-exec-questions (120 B)")\n'
-            'print("population    : 7 differing line(s) examined")\n'
-            'print("OK: the difference is confined to the declared layer "\n'
-            '      "(2 parameter entries + 1 named local fix + 3 declared block(s))")\n'
+            'print("population    : 1 answering copy(ies) resolved -- exactly ONE candidate "\n'
+            '      "under /tmp/probe-cli-root, ambiguous=False")\n'
+            'print("OK: the one home holds -- the executing copy IS the template")\n'
             'raise SystemExit(0)\n'
         ),
         "stale": (
-            'print("template home : TEMPLATE/tools/questions (100 B)")\n'
-            'print("executing home: /tmp/probe-exec-questions (120 B)")\n'
-            'print("population    : 9 differing line(s) examined")\n'
-            'print("")\n'
-            'print("FAIL: 2 line(s) diverge OUTSIDE the declared parameter layer:")\n'
-            'print("  \'the template-only landing\'")\n'
+            'print("FAIL: the copy an owner\'s tap executes is NOT under TEMPLATE/tools: "\n'
+            '      "/tmp/probe-exec-questions")\n'
             'raise SystemExit(1)\n'
         ),
         "not-run": (
@@ -410,8 +406,7 @@ def test_the_questions_homes_leg_REPORTS_a_stale_home_and_NEVER_reads_rc_alone()
     assert in_step["coverage"]["in_step"] is True, f"arm1 in_step {in_step['coverage']}"
     assert in_step["coverage"]["stale"] is False, "arm1 stale"
     assert in_step["problems"] == [], f"arm1 problems {in_step['problems']}"
-    assert in_step["coverage"]["population"] == 7, f"arm1 population {in_step['coverage']}"
-    assert in_step["coverage"]["declared_blocks"] == 3, f"arm1 declared_blocks {in_step['coverage']}"
+    assert in_step["coverage"]["population"] == 1, f"arm1 population {in_step['coverage']}"
 
     # ARM 2 -- a STALE home is ASSERTED (it examined a population) and carries the gate's own
     # diagnosis, and it raises NO problem: report, not enforce.
@@ -421,7 +416,7 @@ def test_the_questions_homes_leg_REPORTS_a_stale_home_and_NEVER_reads_rc_alone()
     assert stale["coverage"]["stale"] is True, f"arm2 stale {stale['coverage']}"
     assert stale["coverage"]["in_step"] is False, "arm2 in_step must be False"
     assert stale["problems"] == [], f"arm2 a stale executing home must NOT move this factory's exit code: {stale['problems']}"
-    assert any("OUTSIDE the declared parameter layer" in line
+    assert any("NOT under TEMPLATE/tools" in line
               for line in stale["coverage"].get("diagnosis") or []), f"arm2 diagnosis lost the gate's own word: {stale['coverage'].get('diagnosis')}"
 
     # ARM 3 -- THE ZERO THAT IS NOT A PASS: rc 0 with the gate's own NOT RUN marker must be

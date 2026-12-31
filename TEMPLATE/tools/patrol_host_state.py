@@ -16881,19 +16881,20 @@ def render(legs: list[dict], deferred: list[dict], *, slug: str, read_at: str,
             # absence. An absence is a NOT RUN, never a traceback.
             if cov.get("in_step"):
                 lines.append(
-                    f"  in step: {cov.get('executing_home') or 'the executing home'} "
-                    f"({cov.get('executing_bytes')} B) matches "
+                    f"  in step: ONE home -- {cov.get('executing_home') or 'the executing copy'} "
+                    f"({cov.get('executing_bytes')} B) IS the template "
                     f"{cov.get('template_home') or 'the template home'} "
-                    f"({cov.get('template_bytes')} B) over {cov.get('population')} differing "
-                    f"line(s), confined to the declared layer "
-                    f"({cov.get('declared_blocks')} declared block(s) + the parameter layer)"
+                    f"({cov.get('template_bytes')} B), over {cov.get('population')} answering "
+                    f"copy(ies) resolved -- there is no second copy to diff, and a path "
+                    f"outside TEMPLATE/tools is a RED (#530, one home since 2026-12-31)"
                 )
             elif cov.get("stale"):
                 lines.append(
-                    f"  STALE EXECUTING HOME: {cov.get('executing_home') or 'the executing copy'}"
-                    f" has diverged OUTSIDE the declared layer from "
-                    f"{cov.get('template_home') or 'the template home'} -- a template-only "
-                    f"landing left it behind, and nothing else was watching (#530)"
+                    f"  STALE EXECUTING HOME: the questions-homes gate exited non-zero over "
+                    f"{cov.get('executing_home') or 'the executing copy'} -- since the ONE "
+                    f"home (2026-12-31) there is no second copy to have drifted, so this is "
+                    f"the one-home assertion FAILING, not a template-only landing left "
+                    f"behind (#530)"
                 )
                 for problem in cov.get("diagnosis") or []:
                     lines.append(f"    {problem}")
@@ -18182,12 +18183,11 @@ def live_pacemaker_presence_leg(rows: list[dict], homes_read: list[str],
 QUESTIONS_HOMES_GATE = "tests/test_kit_questions_homes.py"
 QUESTIONS_HOMES_TIMEOUT_SEC = 900
 
-_QUESTIONS_POPULATION_RE = re.compile(r"population\s*:\s*(\d+)\s+differing line")
+_QUESTIONS_POPULATION_RE = re.compile(r"population\s*:\s*(\d+)\s+answering cop")
 _QUESTIONS_TEMPLATE_RE = re.compile(r"template home\s*:\s*(\S+)\s+\((\d+)\s+B\)")
 _QUESTIONS_EXECUTING_RE = re.compile(r"executing home\s*:\s*(.+?)\s+\((\d+)\s+B\)")
 _QUESTIONS_NOT_RUN_RE = re.compile(r"NOT RUN -- the executing copy is not resolvable")
-_QUESTIONS_OK_RE = re.compile(r"^OK: the difference is confined to the declared layer", re.MULTILINE)
-_QUESTIONS_DECLARED_RE = re.compile(r"(\d+)\s+declared block\(s\)")
+_QUESTIONS_OK_RE = re.compile(r"^OK: the one home holds", re.MULTILINE)
 _QUESTIONS_DIAGNOSIS_RE = re.compile(r"^(?:FAIL|questions-homes gate ERROR):")
 
 
@@ -18195,13 +18195,20 @@ def _questions_homes_facts(stdout: str, rc: int) -> tuple[str, dict]:
     """Classify the gate's own output. `(verdict, facts)`, and `rc` alone is NEVER the verdict.
 
     THE ZERO THAT IS NOT A PASS IS THE WHOLE POINT OF THIS LEG (#530). The gate exits **0**
-    on TWO different outcomes: the difference is confined to the declared layer (a real
-    measurement), and `NOT RUN -- the executing copy is not resolvable` (nothing examined,
-    which it says in so many words is "not a clean verdict"). A leg that read `rc == 0` as
-    "in step" would report a clean sweep over no population -- the confident zero inverted,
-    which is the defect this leg exists to catch one surface over. So the verdict is READ
-    from the gate's own words and an output that carries NEITHER marker is UNREADABLE rather
-    than clean: a gate whose output shape changed must red this leg, never silently pass it.
+    on TWO different outcomes: `OK: the one home holds` (a real measurement -- since
+    2026-12-31 the register has ONE home, so the gate asserts the answering copy IS the
+    template rather than diffing a second one), and `NOT RUN -- the executing copy is not
+    resolvable` (nothing examined, which it says in so many words is "not a clean verdict").
+    A leg that read `rc == 0` as "in step" would report a clean sweep over no population --
+    the confident zero inverted, which is the defect this leg exists to catch one surface
+    over. So the verdict is READ from the gate's own words and an output that carries
+    NEITHER marker is UNREADABLE rather than clean: a gate whose output shape changed must
+    red this leg, never silently pass it.
+
+    `population` IS the count of answering copies the gate resolved (the backend wants
+    exactly one). The two-home `population : N differing line(s)` count is GONE with the
+    second home: a difference to confine no longer exists, so a `population` that failed to
+    parse leaves this leg UNREADABLE rather than quietly in step.
     """
     facts: dict = {}
     population = _QUESTIONS_POPULATION_RE.search(stdout)
@@ -18215,9 +18222,6 @@ def _questions_homes_facts(stdout: str, rc: int) -> tuple[str, dict]:
     if executing:
         facts["executing_home"] = executing.group(1)
         facts["executing_bytes"] = int(executing.group(2))
-    declared = _QUESTIONS_DECLARED_RE.search(stdout)
-    if declared:
-        facts["declared_blocks"] = int(declared.group(1))
     if _QUESTIONS_NOT_RUN_RE.search(stdout):
         for line in stdout.splitlines():
             if "examined NOTHING:" in line:

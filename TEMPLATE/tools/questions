@@ -8,7 +8,10 @@
 # session's own topic plus a short-lived public page; answers return to the
 # calling session.
 #
-# Store: <profile home>/questions/open.json, answered sets -> archive.jsonl
+# Store: ~/oc-questions/state/open.json -- the ONE box-wide home. OC_QUESTIONS_DIR
+# overrides it outright; a pre-existing <profile home>/questions is a LEGACY
+# fallback only, and prints a migration note on stderr. Answered sets ->
+# archive.jsonl
 # Single writer: flock + atomic replace (tmp -> rename). Two concurrent `ask`
 # calls must lose NEITHER set — that is a selftest criterion, not a comment.
 #
@@ -249,11 +252,58 @@ def profile_home():
     return os.path.join(os.path.expanduser("~"), ".opencrabs", "profiles", prof)
 
 
+# THE ONE HOME. The register is a BOX-WIDE surface: every lane, in every profile,
+# in every factory, reads and writes the SAME open.json (it is the manifest's
+# `shared-surface` class, #514). A store resolved per PROFILE gave the box one
+# register per profile instead -- a question asked from `ops` was invisible to a
+# lane reading from anywhere else, and a lane that saw zero filed a DUPLICATE.
+#
+# RESOLUTION ORDER, and the per-profile home is a FALLBACK rather than the
+# default:
+#   1. OC_QUESTIONS_DIR        -- an explicit override is authoritative, and
+#                                 suppresses the legacy notice below;
+#   2. ONE_HOME_STORE          -- the box-wide home, when it exists;
+#   3. <profile home>/questions -- LEGACY: still READ when it is the only store
+#                                 on the box, so an unmigrated box keeps
+#                                 working, and it says so on stderr with the
+#                                 command that ends the arrangement;
+#   4. neither exists          -- ONE_HOME_STORE, which the write path creates.
+#                                 The DEFAULT is the one home, so a fresh box
+#                                 never mints another per-profile register.
+ONE_HOME_STORE = os.path.join(os.path.expanduser("~"), "oc-questions", "state")
+
+# The legacy notice is printed ONCE per process. store_dir() is called many
+# times in one invocation, and a warning repeated per call is noise nobody
+# reads; module state is enough because every caller is in this process.
+_LEGACY_STORE_WARNED = False
+
+
+def legacy_store_dir():
+    """The PER-PROFILE store -- the pre-one-home layout, kept as a fallback."""
+    return os.path.join(profile_home(), "questions")
+
+
 def store_dir():
     override = os.environ.get("OC_QUESTIONS_DIR")
     if override:
         return override
-    return os.path.join(profile_home(), "questions")
+    if os.path.isdir(ONE_HOME_STORE):
+        return ONE_HOME_STORE
+    legacy = legacy_store_dir()
+    if not os.path.isdir(legacy):
+        # Nothing to read at the legacy home either: the DEFAULT, and the only
+        # store this build ever creates on a clean box, is the one home.
+        return ONE_HOME_STORE
+    global _LEGACY_STORE_WARNED
+    if not _LEGACY_STORE_WARNED:
+        _LEGACY_STORE_WARNED = True
+        sys.stderr.write(
+            f"{PROG}: the register is at the LEGACY per-profile store {legacy} -- "
+            f"the one home {ONE_HOME_STORE} does not exist. Migrate: mkdir -p "
+            f"{ONE_HOME_STORE} && mv {legacy}/* {ONE_HOME_STORE}/ && rmdir "
+            f"{legacy} && ln -s {ONE_HOME_STORE} {legacy}\n"
+        )
+    return legacy
 
 
 def store_path():
@@ -7354,6 +7404,143 @@ printf '{"state": "%s"}\\n' "$state"
             ck(rc == 0 and "the Open Questions register" in (out or ""),
                "%s --help prints usage, rc=0 (rc=%d)" % (_verb, rc))
 
+        # -- ONE-HOME STORE RESOLUTION ---------------------------------------
+        # The register is a BOX-WIDE surface, so its store resolution must NOT
+        # be a function of which profile happens to be calling. These legs run
+        # IN-PROCESS (they read store_dir() itself, not a verb's output), with
+        # ONE_HOME_STORE repointed at a scratch directory so nothing touches the
+        # box's real register.
+        import contextlib
+        import io as _io
+
+        _saved_one_home = ONE_HOME_STORE
+        _saved_warned = _LEGACY_STORE_WARNED
+        _saved_profile = os.environ.get("OC_PROFILE")
+        _saved_abs_profile = os.environ.get("OPENCRABS_PROFILE")
+        _saved_home = os.environ.get("HOME")
+        # profile_home() resolves through os.path.expanduser("~"), so pointing HOME at
+        # a scratch dir keeps every path this leg computes inside the temp root and
+        # away from the box's real register.
+        _scratch_home = os.path.join(root, "fake-home")
+        os.environ["HOME"] = _scratch_home
+        _one_home = os.path.join(root, "one-home-store")
+        _legacy_env_dir = os.environ.get("OC_QUESTIONS_DIR")
+        try:
+            globals()["ONE_HOME_STORE"] = _one_home
+
+            # (1) THE OVERRIDE WINS, and it MUTES the legacy notice: an operator
+            # who named a store explicitly is not owed a migration note about a
+            # store this call is not reading.
+            _override = os.path.join(root, "override-store")
+            os.makedirs(_one_home, exist_ok=True)
+            _legacy_dir = os.path.join(_scratch_home, ".opencrabs", "profiles",
+                                       "legacyq", "questions")
+            os.makedirs(_legacy_dir, exist_ok=True)
+            os.environ["OC_QUESTIONS_DIR"] = _override
+            os.environ["OC_PROFILE"] = "legacyq"
+            globals()["LEGACY_STORE_WARNED"] = False
+            _cap = _io.StringIO()
+            with contextlib.redirect_stderr(_cap):
+                _got = store_dir()
+            ck(_got == _override,
+               "OC_QUESTIONS_DIR overrides the one home AND the legacy home "
+               "(got %r)" % (_got,))
+            ck(_cap.getvalue() == "",
+               "…and the legacy migration note is NOT emitted when an explicit "
+               "override is set (stderr=%r)" % (_cap.getvalue()[:200],))
+
+            # (2) THE ONE HOME WINS REGARDLESS OF PROFILE. Asserted as an
+            # EQUALITY across two profiles rather than against a literal, so the
+            # leg states the property the defect violated: the answer must not
+            # be a function of OC_PROFILE.
+            os.environ.pop("OC_QUESTIONS_DIR", None)
+            os.environ.pop("OPENCRABS_PROFILE", None)
+            os.environ["OC_PROFILE"] = "alpha-profile"
+            _alpha = store_dir()
+            os.environ["OC_PROFILE"] = "beta-profile"
+            _beta = store_dir()
+            ck(_alpha == _beta == _one_home,
+               "with the one home present, store_dir() is the SAME path under "
+               "two different OC_PROFILE values (alpha=%r beta=%r one_home=%r)"
+               % (_alpha, _beta, _one_home))
+
+            # (4) NON-VACUITY CONTROL, run BEFORE the fallback leg: the PRE-FIX
+            # resolution -- OC_QUESTIONS_DIR, else <profile home>/questions -- must
+            # FAIL the assertion leg (2) just made. A leg that passes against the
+            # old code measures nothing.
+            def _pre_fix_store_dir():
+                _o = os.environ.get("OC_QUESTIONS_DIR")
+                if _o:
+                    return _o
+                return os.path.join(profile_home(), "questions")
+
+            os.environ["OC_PROFILE"] = "alpha-profile"
+            _old_alpha = _pre_fix_store_dir()
+            os.environ["OC_PROFILE"] = "beta-profile"
+            _old_beta = _pre_fix_store_dir()
+            ck(_old_alpha != _old_beta,
+               "the PRE-FIX resolution FAILS the same equality leg -- its answer "
+               "moves with OC_PROFILE (%r vs %r)" % (_old_alpha, _old_beta))
+
+            # (3) THE LEGACY FALLBACK, and its migration note. The one home is
+            # ABSENT and the per-profile dir is PRESENT: the store still resolves
+            # (an unmigrated box keeps working), and stderr carries the command
+            # that ends the arrangement.
+            import shutil as _shutil
+            _shutil.rmtree(_one_home)
+            os.environ["OC_PROFILE"] = "legacyq"
+            globals()["LEGACY_STORE_WARNED"] = False
+            _cap2 = _io.StringIO()
+            with contextlib.redirect_stderr(_cap2):
+                _legacy_got = store_dir()
+                _legacy_got_again = store_dir()
+            ck(_legacy_got == _legacy_dir,
+               "with the one home ABSENT and a per-profile store present, the "
+               "LEGACY home resolves (got %r, want %r)"
+               % (_legacy_got, _legacy_dir))
+            _note = _cap2.getvalue()
+            ck("LEGACY" in _note and _legacy_dir in _note and _one_home in _note,
+               "…and stderr NAMES the legacy store and the one home "
+               "(stderr=%r)" % (_note[:300],))
+            ck("mv " in _note and "ln -s " in _note,
+               "…and carries the migration command rather than advice "
+               "(stderr=%r)" % (_note[:300],))
+            ck(_legacy_got_again == _legacy_dir and _note.count("LEGACY") == 1,
+               "…and the note is emitted ONCE per process, not once per call "
+               "(count=%d)" % (_note.count("LEGACY"),))
+
+            # (3b) NEITHER exists: the DEFAULT is the one home, so a fresh box
+            # never mints another per-profile register.
+            _shutil.rmtree(_legacy_dir)
+            os.environ["OC_PROFILE"] = "fresh-profile"
+            globals()["LEGACY_STORE_WARNED"] = False
+            _cap3 = _io.StringIO()
+            with contextlib.redirect_stderr(_cap3):
+                _fresh = store_dir()
+            ck(_fresh == _one_home,
+               "with NEITHER store present, the default is the ONE home (got "
+               "%r)" % (_fresh,))
+            ck(_cap3.getvalue() == "",
+               "…and no legacy migration note is emitted for a box that never "
+               "had a legacy store (stderr=%r)" % (_cap3.getvalue()[:200],))
+        finally:
+            globals()["ONE_HOME_STORE"] = _saved_one_home
+            globals()["LEGACY_STORE_WARNED"] = _saved_warned
+            if _saved_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = _saved_home
+            if _legacy_env_dir is None:
+                os.environ.pop("OC_QUESTIONS_DIR", None)
+            else:
+                os.environ["OC_QUESTIONS_DIR"] = _legacy_env_dir
+            for _k, _v in (("OC_PROFILE", _saved_profile),
+                           ("OPENCRABS_PROFILE", _saved_abs_profile)):
+                if _v is None:
+                    os.environ.pop(_k, None)
+                else:
+                    os.environ[_k] = _v
+
         _rc = 1 if fails else 0
         if fails:
             print("  %d FAILED" % len(fails))
@@ -7516,7 +7703,10 @@ USAGE = """questions — the Open Questions register (#547)
                                        the one table the handlers themselves
                                        parse with (#709).
 
-Store: <profile home>/questions/open.json (+ archive.jsonl, pages/<slug>/).
+Store: $OC_QUESTIONS_DIR, else ~/oc-questions/state (the box-wide ONE home, which
+       the write path creates when neither exists), else <profile home>/questions
+       (LEGACY fallback, with a migration note on stderr) -- open.json
+       (+ archive.jsonl, pages/<slug>/).
 The PAGE is the owner surface and lives at a CONSTANT slug -- the directory is
 reused on every publish, never re-minted. --factory is the standing set id.
 --session is the RETURN ADDRESS: the calling session, never a cron or renderer.

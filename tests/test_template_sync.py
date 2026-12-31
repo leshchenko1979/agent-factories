@@ -141,6 +141,13 @@ DECLARED_FOREIGN_TOKENS = {
         "ABSENT from the shipped tools/review.py. A deny-list entry is the inverse of a "
         "dependency, so removing it would weaken that gate by one token."
     ),
+    "oc-questions": (
+        "the ONE-HOME STORE's DIRECTORY NAME, not a tool: `TEMPLATE/tools/questions` "
+        "resolves its register to `~/oc-questions/state` (ONE_HOME_STORE) and creates it. "
+        "The tool is named `questions` -- the prefix was dropped at adoption (ruling "
+        "2026-09-25) -- so no binary is named here; the token is a path the shipped "
+        "code owns and emits on every host by construction."
+    ),
 }
 
 def foreign_toolchain_problems(root: "Path | None" = None) -> "tuple[list[str], int]":

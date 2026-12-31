@@ -123,9 +123,9 @@ def _seed_in_step_homes(base: Path) -> None:
     (base / "tests" / "test_kit_questions_homes.py").write_text(
         'print("template home : TEMPLATE/tools/questions (100 B)")\n'
         'print("executing home: /tmp/probe-exec-questions (120 B)")\n'
-        'print("population    : 0 differing line(s) examined")\n'
-        'print("OK: the difference is confined to the declared layer '
-        '(0 parameter entries + 0 named local fix + 0 declared block(s))")\n'
+        'print("population    : 1 answering copy(ies) resolved -- exactly ONE candidate "\n'
+        '      "under /tmp/probe-cli-root, ambiguous=False")\n'
+        'print("OK: the one home holds -- the executing copy IS the template")\n'
         'raise SystemExit(0)\n',
         encoding="utf-8",
     )
