@@ -99,6 +99,15 @@ PARAMETER_LAYER: tuple[tuple[str, str], ...] = (
         "the unified-log selftest's expected key -- each home asserts the name it logs "
         "(PROG literal on the template, LOG_TOOL on the executing copy).",
     ),
+    (
+        r"^\s+# (?:KILL THE CHILDREN FIRST|OWN process group)",
+        "the #271 TERM-reap rationale's two lines that NAME the binary -- each home names "
+        "the invocation it actually runs (`questions ask` on the template, `oc-questions "
+        "ask` on the executing copy). A comment, not a dependency: `tests/"
+        "test_template_sync.py`'s foreign-toolchain leg REFUSES an `oc-*` token anywhere "
+        "under TEMPLATE/, so the template MUST spell its own name here and the two lines "
+        "cannot converge without regressing either gate.",
+    ),
 )
 
 # ---------------------------------------------------------------------------
@@ -267,6 +276,97 @@ LOCAL_BLOCKS: tuple[dict, ...] = (
         "executing": (
             r"^\s+# T-2\. THE PIN:",
             r'^\s+% \(arows\[0\]\.get\("tool"\) if arows else None\)\)$',
+        ),
+    },
+    {
+        "label": (
+            "the timeout-path HELPERS -- an ADDITION on the TEMPLATE side only: `probe_run`,"
+            "`_kill_tree` and `reap_root` (#1132, measured 2026-12-30). The executing copy "
+            "carries no such seam -- it reaps the tree on SIGNAL (the trap) but its TIMEOUT "
+            "path still does `proc.kill()` on the leader followed by an unbounded "
+            "`communicate()`, so a writing grandchild outlives the kill and the read blocks "
+            "on its pipe. Declared so the seam is bounded, not so a missing helper would pass."
+        ),
+        "template": (
+            r"^# THE PROBE SPAWNER AND THE ROOT REAPER",
+            r"^    return not os\.path\.exists\(path\)$",
+        ),
+        "executing": None,
+    },
+    {
+        "label": (
+            "`run()` -- a REPLACEMENT on both sides (#1132): each home keeps its own probe "
+            "spawner behind the same `run()` signature, but the template's now delegates to "
+            "`probe_run` (process-GROUP kill on timeout + a bounded read) while the "
+            "executing copy still inlines the Popen and the unbounded communicate."
+        ),
+        "template": (
+            r"^    def run\(\*args\):$",
+            r"^        return rc, out, err$",
+        ),
+        "executing": (
+            r"^    def run\(\*args\):$",
+            r"^        return proc\.returncode, out, err$",
+        ),
+    },
+    {
+        "label": (
+            "the `_rc` verdict carrier -- an ADDITION on the TEMPLATE side only (#1132): the "
+            "verified cleanup in the `finally` can sentence a run to rc=1 AFTER the body has "
+            "decided, so the verdict travels through `_rc` instead of being returned from "
+            "inside the block."
+        ),
+        "template": (
+            r"^\s+# A FALL-THROUGH WITH NO VERDICT",
+            r"^    _rc = 1$",
+        ),
+        "executing": None,
+    },
+    {
+        "label": (
+            "the CONCURRENT-RACE wait -- a REPLACEMENT on both sides (#1132): the template "
+            "now joins each racer with `PROBE_TIMEOUT` and kills its GROUP on a timeout, so "
+            "one timed-out racer no longer raises before the second is joined; the executing "
+            "copy still uses the single list comprehension."
+        ),
+        "template": (
+            r"^\s+# A TIMED-OUT RACER MUST NOT SWALLOW THE OTHER",
+            r"^\s+ck\(codes == \[0, 0\]",
+        ),
+        "executing": (
+            r"^\s+codes = \[p\.wait\(timeout=90\) for p in procs\]$",
+            r"^\s+ck\(codes == \[0, 0\]",
+        ),
+    },
+    {
+        "label": (
+            "the trap's own root reap -- a REPLACEMENT on both sides (#1132): the template "
+            "calls `reap_root` (which VERIFIES the root is gone), the executing copy still "
+            "calls `shutil.rmtree(..., ignore_errors=True)` whose errors nobody reads."
+        ),
+        "template": (
+            r"^\s+reap_root\(root\)$",
+            r"^\s+reap_root\(root\)$",
+        ),
+        "executing": (
+            r"^\s+shutil\.rmtree\(root, ignore_errors=True\)$",
+            r"^\s+shutil\.rmtree\(root, ignore_errors=True\)$",
+        ),
+    },
+    {
+        "label": (
+            "the tail verdict and the VERIFIED cleanup -- a REPLACEMENT on both sides "
+            "(#1132): the template returns `_rc` and states a surviving root as a FAILURE "
+            "naming it, while the executing copy returns 0/1 directly and trusts an "
+            "unverified rmtree."
+        ),
+        "template": (
+            r"^\s+_rc = 1 if fails else 0$",
+            r"^    return _rc$",
+        ),
+        "executing": (
+            r"^\s+if fails:$",
+            r"^\s+shutil\.rmtree\(root, ignore_errors=True\)$",
         ),
     },
 )

@@ -3888,6 +3888,111 @@ def cmd_publish(argv):
     return 0
 
 # =============================================================================
+# THE PROBE SPAWNER AND THE ROOT REAPER (#1132)
+# =============================================================================
+# MEASURED 2026-12-30, a box at load 16 on 4 cores: a probe that TIMED OUT left its
+# whole tree alive and its fixture root behind, and a run that exited 0 was reporting
+# a cleanup that had FAILED. Two defects, both in the timeout path -- the TERM trap
+# cannot help here, a timeout is not a signal:
+#
+#   * `proc.kill()` sends SIGKILL to the LEADER PID ONLY. The grandchildren a probe
+#     spawns (`node render.mjs`) inherit the session AND the stdin/stdout/stderr pipes,
+#     so they survive the kill and keep writing into `store/` -- measured: 6 files
+#     still standing after the cleanup ran, and the run exited 0.
+#   * The unbounded `proc.communicate()` that followed the kill BLOCKS FOREVER while
+#     such a grandchild still holds the pipe open (measured: still blocked at 8.00 s
+#     with the child long dead). A hung selftest reports nothing at all, which is
+#     worse than a partial report.
+#
+# Both are closed here, and the caller's `finally` now VERIFIES the root is gone
+# instead of trusting an `rmtree(ignore_errors=True)` whose errors nobody reads.
+PROBE_TIMEOUT = 90
+"""Seconds ONE selftest probe may run before its whole process GROUP is killed (#1132)."""
+
+TIMEOUT_KILL_RC = -9
+"""The rc `probe_run` returns for a probe IT killed on timeout (#1132).
+
+Distinct from a death the kernel reports, so a caller reading the rc can tell ``we
+killed this`` from ``this failed on its own`` without consulting a clock.
+"""
+
+
+def _kill_tree(proc):
+    """SIGKILL `proc`'s whole PROCESS GROUP -- never a bare pid, never a name (#1132).
+
+    Every child here is spawned with `start_new_session=True`, so `proc.pid` LEADS its own
+    group and killpg reaches the grandchildren a bare `kill()` cannot. A name-wide kill is
+    forbidden: the process table is shared with peer lanes running the same tool.
+    """
+    import signal
+
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def probe_run(argv, env, timeout, live=None):
+    """Run `argv` in its own session, capture both pipes, and reap the TREE on timeout.
+
+    Returns `(rc, out, err)`; `rc` is `TIMEOUT_KILL_RC` when `timeout` fired. The read
+    that follows the kill is BOUNDED -- an unbounded one is the deadlock #1132 measured,
+    not a slow exit. `live`, when given, is the trap's tracking list (#271): the child is
+    appended for the duration of the call and removed in the `finally`.
+    """
+    proc = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    if live is not None:
+        live.append(proc)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return proc.returncode, out, err
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired as exc:
+            # The pipe is STILL held: report what we have rather than block on it.
+            out = exc.output or ""
+            err = exc.stderr or ""
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        return TIMEOUT_KILL_RC, out, err
+    finally:
+        if live is not None:
+            try:
+                live.remove(proc)
+            except ValueError:
+                pass
+
+
+def reap_root(path, tries=3):
+    """Remove `path` and VERIFY it is gone -- `True` when gone, `False` when it SURVIVED.
+
+    `shutil.rmtree(ignore_errors=True)` reports nothing: MEASURED 2026-12-30, it returned
+    with 6 files still standing while a writer lived inside the tree, and the run that
+    called it exited 0. A cleanup nobody checks is a claim, not a cleanup -- so one retry
+    on the ENOTEMPTY a finishing writer produces, and then the caller SAYS SO.
+    """
+    import shutil
+
+    for _ in range(tries):
+        if not os.path.exists(path):
+            return True
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            return True
+        time.sleep(0.5)
+    return not os.path.exists(path)
+
+
+# =============================================================================
 # selftest
 # =============================================================================
 def selftest():
@@ -3901,8 +4006,112 @@ def selftest():
         if not cond:
             fails.append(msg)
 
+    # #271: detach into our OWN process group FIRST, before anything spawns.
+    # The selftest runs ~40 bare subprocess.run probes (every `ask`/`notify`
+    # trial) plus a `node render.mjs` grandchild, and only the concurrent-race
+    # Popens were ever tracked in _live_children -- every other spawn escapes
+    # the trap's killpg. A bare SIGTERM to the python process left the
+    # mid-flight probe alive (measured: two `ask` children + two node
+    # grandchildren survived trial 7). setsid() puts THIS process in a group
+    # containing only its own descendants, so the handler below can killpg our
+    # entire tree by pgid -- a name-wide pattern kill is FORBIDDEN (shared
+    # process table; peer lanes run the same tool name out of their own
+    # worktrees). The pgid sweep is ours alone: nothing outside our tree
+    # shares the group, and the invoking shell is never a member.
+    try:
+        os.setsid()
+    except PermissionError:
+        pass  # already a session leader (spawned setsid elsewhere) -- fine
+
     tool = os.path.abspath(__file__)
     root = tempfile.mkdtemp(prefix="questions-selftest-")
+
+    # A SELFTEST THAT IS KILLED MUST NOT LEAK ITS /tmp ROOT (#271).
+    #
+    # The `finally` at the end of this function does `rmtree(root)`, but a
+    # SIGTERM/SIGINT/SIGHUP kills the interpreter BEFORE `finally` can run --
+    # so every timed-out or Ctrl-C'd run left its `questions-selftest-*` dir
+    # behind. Measured 2026-11-30: 14 orphans in /tmp, oldest 2026-11-23,
+    # accumulated across runs where the caller's bound fired.
+    #
+    # The trap reaps the root on the way out. `os._exit` is deliberate: the
+    # handler must not unwind through the selftest's own frames (a half-run
+    # body raising on the way out would replace the signal's exit code with a
+    # traceback and hide WHY the run died). Re-raise the conventional 128+N so
+    # a caller reading rc can still tell SIGTERM from SIGINT.
+    import signal
+
+    def _reap_and_die(signum, _frame):
+        # KILL THE CHILDREN FIRST (#271). The selftest spawns `questions ask`
+        # subprocesses (the concurrent-ask race at the `procs` list below) and
+        # they inherit this process's state dir. Reaping the root while a child
+        # is still mid-write is a race the child WINS: it recreates `store/`
+        # after the rmtree and the leak is back. Measured 2026-11-30: 1 clean
+        # trial out of 5 with rmtree alone, 5/5 with the children killed first.
+        # Each child was spawned with start_new_session=True, so it leads its
+        # OWN process group -- and `questions ask` spawns `node` for the
+        # render, which is a GRANDCHILD. Killing the child alone leaves node
+        # alive writing render.mjs back into the dir we just removed; the
+        # measured survivors all carried render/render.mjs (#271). killpg takes
+        # the whole tree.
+        try:
+            for _p in list(_live_children):
+                try:
+                    os.killpg(os.getpgid(_p.pid), signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    try:
+                        _p.kill()
+                    except Exception:
+                        pass
+            for _p in list(_live_children):
+                try:
+                    _p.wait(timeout=5)
+                except Exception:
+                    pass
+            # BARE subprocess.run probes and the node renderer never entered
+            # _live_children -- after setsid() they all share THIS process's
+            # group, so sweep every same-pgid pid except ourselves. Two waves:
+            # TERM (let run()-side `finally` blocks fire), then KILL the
+            # stragglers. A straggler here is the exact race #271 measured:
+            # it re-enters the store dir and resurrects it after rmtree.
+            _me = os.getpid()
+            for _sig in (signal.SIGTERM, signal.SIGKILL):
+                _same = []
+                for _pid in os.listdir("/proc"):
+                    if not _pid.isdigit() or int(_pid) == _me:
+                        continue
+                    try:
+                        with open("/proc/%s/stat" % _pid, "rb") as _fh:
+                            # field 5 is pgrp; skip the comm field's possible
+                            # spaces/parens by splitting from the LAST ')'
+                            _pgrp = int(_fh.read().rsplit(b")", 1)[1].split()[2])
+                    except (OSError, ValueError, IndexError):
+                        continue
+                    if _pgrp == os.getpgrp():
+                        _same.append(int(_pid))
+                for _pid in _same:
+                    try:
+                        os.kill(_pid, _sig)
+                    except OSError:
+                        pass
+                if _sig is signal.SIGTERM and _same:
+                    time.sleep(0.3)
+            reap_root(root)
+        except BaseException:
+            pass  # a dying handler must NEVER unwind -- always reach _exit
+        os._exit(128 + signum)
+
+    _prev_handlers = {}
+    for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        try:
+            _prev_handlers[_sig] = signal.signal(_sig, _reap_and_die)
+        except (ValueError, OSError):   # not the main thread, or unsupported
+            pass
+
+    # Every subprocess this selftest spawns, so the trap above can kill them
+    # before it reaps the directory they are still writing into (#271).
+    _live_children = []
+
     env = dict(os.environ)
     env["OC_QUESTIONS_DIR"] = os.path.join(root, "store")
     env["OC_TOOLS_NOLOG"] = "1"
@@ -4031,9 +4240,17 @@ def selftest():
     os.environ["OC_QUESTIONS_RENDER_DIR"] = fixture_render
 
     def run(*args):
-        proc = subprocess.run([tool] + list(args), env=env, capture_output=True,
-                              text=True, timeout=90)
-        return proc.returncode, proc.stdout, proc.stderr
+        # Popen rather than subprocess.run SOLELY so the signal trap can see and
+        # kill this child (#271) AND so a TIMEOUT reaps the whole tree (#1132):
+        # `probe_run` kills the child's process GROUP, bounds the read that follows,
+        # and hands back TIMEOUT_KILL_RC, which is re-raised here as the same
+        # TimeoutExpired this call has always raised.
+        rc, out, err = probe_run([tool] + list(args), env, PROBE_TIMEOUT,
+                                 _live_children)
+        if rc == TIMEOUT_KILL_RC:
+            raise subprocess.TimeoutExpired([tool] + list(args), PROBE_TIMEOUT,
+                                            output=out, stderr=err)
+        return rc, out, err
 
     def store_json():
         with open(os.path.join(env["OC_QUESTIONS_DIR"], "open.json"),
@@ -4048,6 +4265,10 @@ def selftest():
                 return item
         return None
 
+    # A FALL-THROUGH WITH NO VERDICT IS A FAILURE, never a pass (#1132): the `finally`
+    # below can sentence this run to rc=1 AFTER the body has decided, so the verdict is
+    # carried out through `_rc` instead of being `return`ed from inside the block.
+    _rc = 1
     try:
         # -- 1. ask -> list -------------------------------------------------
         rc, out, _ = run("ask", "--factory", "f-cron-lane",
@@ -4163,9 +4384,24 @@ def selftest():
         procs = [subprocess.Popen(
             [tool, "ask", "--factory", "f-race-%d" % i,
              "--title", "Race question %d" % i, "--description", "concurrent"],
-            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True)
             for i in (1, 2)]
-        codes = [p.wait(timeout=90) for p in procs]
+        _live_children.extend(procs)   # #271: the trap must be able to kill these
+        # A TIMED-OUT RACER MUST NOT SWALLOW THE OTHER (#1132): the list comprehension
+        # this replaces raised on the FIRST racer's timeout and never joined the second,
+        # which then ran on into the `finally`'s rmtree as a live writer.
+        codes = []
+        for _p in procs:
+            try:
+                codes.append(_p.wait(timeout=PROBE_TIMEOUT))
+            except subprocess.TimeoutExpired:
+                _kill_tree(_p)
+                codes.append(TIMEOUT_KILL_RC)
+                try:
+                    _p.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
         ck(codes == [0, 0], "two concurrent ask calls both exit 0 (%s)" % codes)
         racers = [s for s in store_json()["sets"] if s["id"].startswith("f-race-")]
         ck(len(racers) == 2,
@@ -7118,11 +7354,11 @@ printf '{"state": "%s"}\\n' "$state"
             ck(rc == 0 and "the Open Questions register" in (out or ""),
                "%s --help prints usage, rc=0 (rc=%d)" % (_verb, rc))
 
+        _rc = 1 if fails else 0
         if fails:
             print("  %d FAILED" % len(fails))
-            return 1
-        print("  all checks passed")
-        return 0
+        else:
+            print("  all checks passed")
     finally:
         if _saved_environ_dir is None:
             os.environ.pop("OC_QUESTIONS_DIR", None)
@@ -7132,7 +7368,22 @@ printf '{"state": "%s"}\\n' "$state"
             os.environ.pop("OC_QUESTIONS_RENDER_DIR", None)
         else:
             os.environ["OC_QUESTIONS_RENDER_DIR"] = _saved_environ_render
-        shutil.rmtree(root, ignore_errors=True)
+        # THE CLEANUP IS VERIFIED, NOT ASSUMED (#1132). `rmtree(ignore_errors=True)`
+        # returns whether or not it removed anything, so a root that outlived it was
+        # SILENT -- measured: a run exited 0 with 6 files still standing in its own
+        # fixture. A root that survives this `finally` is a STATED failure naming it.
+        if not reap_root(root):
+            print("  FAIL - the scratch root SURVIVED its own cleanup: %s" % root)
+            _rc = 1
+        # Restore the caller's signal disposition (#271): the trap belongs to
+        # THIS run, not to the process, and leaving it installed would silently
+        # change how a later selftest in the same interpreter dies.
+        for _sig, _prev in _prev_handlers.items():
+            try:
+                signal.signal(_sig, _prev)
+            except (ValueError, OSError):
+                pass
+    return _rc
 
 USAGE = """questions — the Open Questions register (#547)
 
