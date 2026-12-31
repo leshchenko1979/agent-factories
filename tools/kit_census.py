@@ -55,10 +55,20 @@ DECISIONS = REPO / "registry" / "kit-decisions.json"
 # THE PUBLISHED PAGE IS SERVED FROM A DIFFERENT HOST THAN THIS MEASUREMENT RUNS ON, and
 # the CLI it serves with runs HERE. `/opt/questions/backend.py` on the vpn host answers an
 # owner's tap by ssh'ing to this box and executing the register CLI, resolving that CLI at
-# CALL TIME -- `ls -1 <CLI_ROOT>/*/oc-questions <CLI_ROOT>/oc-questions`, exactly-one or
+# CALL TIME -- `ls -1 <CLI_ROOT>/*/questions <CLI_ROOT>/questions`, exactly-one or
 # exit 127 -- because the CLI moved once (`tools/` -> `tools/state/` on 2026-09-25) and a
 # pinned layout silently broke every answer with rc=127. So the resolution happens on this
 # host, and this function RUNS it rather than replicating a verdict about it.
+#
+# THE ROOT MOVED ON 2026-12-31 WITH THE ONE-HOME STORE. The register now has ONE home in
+# the kit -- `TEMPLATE/tools/questions` in this repo -- and its store is the box-wide
+# `~/oc-questions/state`; the per-profile `<profile home>/questions` dirs are a LEGACY
+# fallback only. The root the backend resolves at is therefore this repo's own
+# `TEMPLATE/tools` and the filename it globs for is `questions`, no longer `oc-questions`.
+# Whatever the page server's own `CLI_ROOT` default says must MOVE WITH IT -- this file
+# measures the path the tap reaches, and measuring a path nobody taps is a clean row over
+# nothing. `OQ_CLI_ROOT` still WINS, so a box (or a member) whose CLI sits elsewhere is
+# measured where it actually sits rather than told about ours.
 #
 # WHAT THIS IS NOT. Still not a second measurement of the members' TREES -- the trees are
 # the patrol leg's predicate and stay there. This answers a different question: which copy
@@ -68,13 +78,14 @@ DECISIONS = REPO / "registry" / "kit-decisions.json"
 # all. State the predicate with the number, or the number cannot be read.
 ANSWER_CLI_ROOT = os.environ.get(
     "OQ_CLI_ROOT",
-    "/root/.opencrabs/profiles/ops/skills/opencrabs-dev/tools",
+    str(REPO / "TEMPLATE" / "tools"),
 )
 ANSWER_AUTHORITY = "/opt/questions/backend.py (CLI_ROOT default + the CLI_RESOLVE glob)"
 
 # THE MEMBER-RELATIVE PATH OF THE TOOL, taken from the manifest's own `TEMPLATE/tools/questions`.
-# A member's tree carries it at `<root>/tools/questions` -- the kit's declared path -- while
-# the EXECUTING copy lives in the ops profile's skill tree, which sits inside NO member root.
+# A member's tree carries it at `<root>/tools/questions` -- the kit's declared path --
+# while the EXECUTING copy is this repo's own `TEMPLATE/tools/questions`, which sits inside
+# NO member root (it was the ops profile's skill tree until the 2026-12-31 re-point).
 # That gap is the whole reason the per-member column below exists: a tree read cannot see it,
 # and on 2026-09-27 it was measured in both directions at once.
 ANSWER_TOOL_PATH = "tools/questions"
@@ -143,8 +154,8 @@ def answering_path(cli_root: str = "") -> dict:
         return out
     try:
         found = sorted(
-            [p for p in root.glob("*/oc-questions") if p.is_file()]
-            + ([root / "oc-questions"] if (root / "oc-questions").is_file() else [])
+            [p for p in root.glob("*/questions") if p.is_file()]
+            + ([root / "questions"] if (root / "questions").is_file() else [])
         )
     except OSError as exc:
         out["why"] = f"cannot search {root}: {exc}"

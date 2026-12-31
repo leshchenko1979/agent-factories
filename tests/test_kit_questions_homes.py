@@ -1,62 +1,96 @@
 #!/usr/bin/env python3
-"""Gate: the register's two homes differ ONLY in the declared parameter layer.
+"""Gate: the register has ONE home -- the copy an owner's tap executes IS the template.
 
-`TEMPLATE/tools/questions` is the kit's source of truth for the Open Questions register
-(#547, adopted 2026-09-26). The copy that actually answers an owner's tap is a SECOND home,
-in a SECOND repository (`leshchenko1979/opencrabs-skill`), resolved at call time by
-`/opt/questions/backend.py`'s `CLI_ROOT` glob. The two were adopted apart, and nothing owned
-the return leg -- so a fix landed on the template alone while the executing copy kept the
-pre-fix refusal for two days (#183 -> #188). `tools/kit_census.py` NAMES the executing copy
-but compares no bytes; this gate is that comparison.
+THE TWO HOMES THIS GATE WAS BUILT FOR ARE GONE (2026-12-31). It was written for a register
+that had TWO homes: `TEMPLATE/tools/questions` here, and a SECOND copy in a SECOND
+repository (`leshchenko1979/opencrabs-skill`) that answered the owner's tap, resolved at
+call time by `/opt/questions/backend.py`'s `CLI_ROOT` glob. The two were adopted apart and
+nothing owned the return leg, so a fix landed on the template alone while the executing
+copy kept the pre-fix refusal for two days (#183 -> #188) -- this gate was the comparison
+that caught that class, and it compared the two files LINE BY LINE against a declared
+layer (`PARAMETER_LAYER`, `LOCAL_FIXES`, `LOCAL_BLOCKS`).
 
-What is allowed to differ is DECLARED here, in TWO shapes -- per-LINE patterns and, for a
-REPLACEMENT hunk a line pattern cannot honestly bound, per-BLOCK anchor pairs (`LOCAL_BLOCKS`,
-whose every entry registers an adoption OWED and prints its debt with the verdict).
+THAT SECOND HOME NO LONGER EXISTS. opencrabs-dev was de-vendored (its own #460) and the
+register's store moved to ONE box-wide home (`~/oc-questions/state`, `ONE_HOME_STORE`), so
+the answer backend runs `OQ_CLI=/root/agent-factories/TEMPLATE/tools/questions` outright
+and the copy every tap executes IS this repo's `TEMPLATE/tools/questions`.
+`/root/opencrabs-skill` does not exist on this box (measured 2026-12-31, `ls` -> ENOENT;
+the old per-profile tree has no `*/oc-questions` either), and
+`tools/kit_census.answering_path()` resolves ONE candidate: that same file.
 
-  (1) THE PARAMETER LAYER. Each home names itself -- `PROG` (the program's own name),
-      the `RENDER_SRC` built from it, `USAGE` (the usage string, which embeds `PROG`),
-      and `FORK_REPO` (the tracker that copy points at). Those lines differ BY DESIGN.
-      MEASURED 2026-10-03: only PROG/RENDER_SRC/USAGE actually differ (8 lines, 4 hunks);
-      FORK_REPO is identical in both homes at line 50 and the header comments are
-      identical too -- both are declared here as per-home PARAMETERS, not as observed
-      differences, so a legitimate divergence there does not read as drift.
+SO THE COMPARISON IS REPLACED BY AN IDENTITY. Diffing a file against itself is vacuously
+green -- the exact failure mode this gate exists to prevent one level down, and the reason
+NOTHING here is allowed to be a bare `return 0` -- so the verdict is read from facts that
+CAN change and would RED:
 
-  (2) ONE NAMED LOCAL FIX, kept deliberately: the executing copy resolves its ledger actor
-      through `OC_ACTOR` before `OPENCRABS_SESSION_ID`. It is NAMED here rather than waved
-      through, because a kept divergence nobody names is the #183 shape this gate catches.
+  1. `answering_path()` resolves EXACTLY ONE candidate (`measured=True`,
+     `ambiguous=False`): the answer backend wants exactly one and exits 127 on any other
+     count, so a second copy reappearing is the thing to see;
+  2. that candidate IS `TEMPLATE/tools/questions` (one home, by construction);
+  3. it sits UNDER `TEMPLATE/tools` -- the DURABLE leg: any path an owner's tap resolves
+     to outside that directory is a RED that names the path;
+  4. it is a regular file and executable -- the backend's own predicate.
 
-The predicate is a SUBSET: the symmetric difference of the two files' LINES must be a subset
-of the declared layer. An EMPTY difference is a subset, so the gate stays GREEN once the
-Toolsmith finishes the adoption and the two become byte-identical (#188's own requirement).
+Each of those arms has a CONTROL in `one_home_controls()` proving it BITES on the fact it
+guards (a two-candidate result, a path outside `TEMPLATE/tools`, a non-file in place of the
+copy), so a clean verdict is never the verdict of a predicate that cannot fail.
 
-The executing copy is resolved the way the BACKEND resolves it -- through the census's own
-`answering_path` -- so this gate and the census can never disagree about which copy is live.
-When it cannot be resolved (a member factory, which has no such tree) the gate prints NOT RUN
-with its reason and exits 0: it never reports the verdict of a leg that examined nothing. The
-predicate's own ability to bite is proven on EVERY run by a mutation control, so a clean
-verdict is never the verdict of a predicate that cannot fail.
+WHAT THIS GATE NO LONGER DOES, said out loud rather than dropped silently: it cannot
+compare two homes, because there is one. The declared layer it ran on -- the parameter
+layer, the named local fixes and the ten block declarations that bounded the #520/#183/#188
+divergences between the two copies -- is RETIRED and kept VERBATIM below as `RETIRED_*`,
+because it is the only written record of those divergences. Nothing reads it and it bounds
+nothing; reviving the two-home comparison means restoring the names and the diff, not
+re-deriving the record.
+
+The #627 uncommitted-fix check is gone with it, for the same reason: it asked whether the
+EXECUTING home's worktree diverged from its HEAD, and with one home the executing copy IS
+this repo's own worktree -- where an uncommitted edit is what a working lane looks like,
+not a fix that exists in no commit.
+
+A member factory, which has no such tree, still reads `NOT RUN` with its reason and exits
+0: it never reports the verdict of a leg that examined nothing.
+
+NOTE ON THE OUTPUT SHAPE: the `template home / executing home / population / OK:` lines are
+kept because `tools/patrol_host_state.py` parses THIS gate's stdout to classify it, and an
+output carrying neither an `OK:` nor a `NOT RUN` marker is UNREADABLE there rather than
+clean. The one-home verdict is printed alongside them as its own `one home:` line.
 
 Run:  python3 tests/test_kit_questions_homes.py
-Exit: 0 pass (or NOT RUN), 1 a declared-layer violation or a failed control.
+Exit: 0 the one home holds (or NOT RUN on a host with no answering copy), 1 a failed
+      one-home arm or a failed control.
 """
 
 from __future__ import annotations
 
-import re
+import os
 import sys
-from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 
 TEMPLATE_HOME = REPO / "TEMPLATE" / "tools" / "questions"
+TEMPLATE_TOOLS = TEMPLATE_HOME.parent  # the ONE directory the tap must resolve under
 
+# ===========================================================================
+# RETIRED 2026-12-31 -- THE DECLARATIONS THE TWO-HOME DIFF RAN ON. NOTHING READS THEM.
+#
+# Kept verbatim, not deleted. These ten blocks plus the parameter layer are the only
+# written record of the #520 / #183 / #188 divergences between the two homes, and of the
+# #627, #271 and T-2 parameters the comparison had to allow. They bound NOTHING now: the
+# second home was de-vendored (opencrabs-dev-factory#460), the store moved to ONE box-wide
+# home (`~/oc-questions/state`, `ONE_HOME_STORE`), and `/root/opencrabs-skill` does not
+# exist on this box (measured 2026-12-31), so no second home can diverge.
+#
+# To revive the two-home comparison, restore the live names (RETIRED_* -> live) and the
+# diff machinery; the declarations below are the record and are unchanged.
+# ===========================================================================
 # ---------------------------------------------------------------------------
 # THE DECLARED PARAMETER LAYER -- lines each home is ENTITLED to spell its own way.
 # Every entry is (regex, label); a differing line matching NONE of these is DRIFT.
 # ---------------------------------------------------------------------------
-PARAMETER_LAYER: tuple[tuple[str, str], ...] = (
+RETIRED_PARAMETER_LAYER: tuple[tuple[str, str], ...] = (
     (r"^PROG\s*=", "PROG -- the program's own name"),
     (
         r'^\s*(?:PROG \+ )?"[A-Za-z0-9_.-]*render\.mjs"\)$',
@@ -113,7 +147,7 @@ PARAMETER_LAYER: tuple[tuple[str, str], ...] = (
 # ---------------------------------------------------------------------------
 # THE NAMED LOCAL FIXES -- deliberate divergences, NAMED rather than waved through.
 # ---------------------------------------------------------------------------
-LOCAL_FIXES: tuple[tuple[str, str], ...] = (
+RETIRED_LOCAL_FIXES: tuple[tuple[str, str], ...] = (
     (
         r'^\s*"actor":\s*\(?os\.environ\.get\("(?:OC_ACTOR|OPENCRABS_SESSION_ID)"',
         "actor resolution -- the executing copy honours OC_ACTOR (deliberate local fix)",
@@ -140,7 +174,9 @@ LOCAL_FIXES: tuple[tuple[str, str], ...] = (
     ),
 )
 
-DECLARED: tuple[tuple[str, str], ...] = PARAMETER_LAYER + LOCAL_FIXES
+RETIRED_DECLARED: tuple[tuple[str, str], ...] = (
+    RETIRED_PARAMETER_LAYER + RETIRED_LOCAL_FIXES
+)
 
 # ---------------------------------------------------------------------------
 # THE DECLARED BLOCKS -- deliberate VARIANT regions, one pair of anchors per SIDE.
@@ -167,7 +203,7 @@ DECLARED: tuple[tuple[str, str], ...] = PARAMETER_LAYER + LOCAL_FIXES
 # states what the divergence IS, dated and measured, so a reader cannot mistake a paid
 # adoption for an owed one.
 # ---------------------------------------------------------------------------
-LOCAL_BLOCKS: tuple[dict, ...] = (
+RETIRED_LOCAL_BLOCKS: tuple[dict, ...] = (
     {
         "label": (
             "#520's dependency-manifest CONSTANT -- ADOPTED IN A VARIANT on the executing "
@@ -371,208 +407,97 @@ LOCAL_BLOCKS: tuple[dict, ...] = (
     },
 )
 
-
-def declared_class(line: str) -> str | None:
-    """The declared class a line belongs to, or None when the line is UNDECLARED."""
-    for pattern, label in DECLARED:
-        if re.search(pattern, line):
-            return label
-    return None
+# ---------------------------------------------------------------------------
+# THE ONE-HOME PREDICATE -- see the module docstring. Every arm names a fact that can
+# change, and `one_home_controls()` proves each one bites.
+# ---------------------------------------------------------------------------
 
 
-def block_region(text: str, anchors: "tuple[str, str] | None") -> "set[str] | None":
-    """The lines between two anchors, INCLUSIVE -- or None when either anchor is absent.
+def one_home_problems(candidate: Path, info: dict) -> list[str]:
+    """Why the one-home identity does NOT hold, or [] when it does.
 
-    None means "this side declares no region" for an addition, and "the declaration has
-    gone stale" for a replacement. The caller distinguishes the two by whether anchors
-    were supplied at all, so a moved hunk is reported instead of passing silently.
+    `info` is `kit_census.answering_path()`'s own result, so this gate reads the census's
+    verdict about WHICH copy is live rather than deriving a second one -- the two can
+    never disagree about the path an owner's tap reaches.
     """
-    if anchors is None:
-        return None
-    start_re, end_re = anchors
-    lines = text.splitlines()
-    start = next((i for i, line in enumerate(lines) if re.search(start_re, line)), None)
-    if start is None:
-        return None
-    end = next((i for i in range(start, len(lines)) if re.search(end_re, lines[i])), None)
-    if end is None:
-        return None
-    return set(lines[start : end + 1])
-
-
-def declared_blocks(
-    template_text: str, executing_text: str
-) -> "tuple[set[str], set[str], list[str]]":
-    """(template lines declared by a block, executing lines, problems).
-
-    A block that names anchors for a side and does NOT resolve there is reported: the
-    region it was written to bound has moved, so the declaration no longer describes
-    the tree and a clean verdict would be a verdict about nothing.
-    """
-    template_lines: set[str] = set()
-    executing_lines: set[str] = set()
     problems: list[str] = []
-    for entry in LOCAL_BLOCKS:
-        for side, text, bucket in (
-            ("template", template_text, template_lines),
-            ("executing", executing_text, executing_lines),
-        ):
-            anchors = entry.get(side)
-            if anchors is None:
-                continue
-            region = block_region(text, anchors)
-            if region is None:
-                problems.append(
-                    f"declared block on the {side} side did NOT resolve: {entry['label']} "
-                    f"-- one of its anchors ({anchors[0]!r} .. {anchors[1]!r}) is absent, so "
-                    "the region it was written to bound has moved and this declaration now "
-                    "bounds nothing"
-                )
-                continue
-            bucket |= region
-    return template_lines, executing_lines, problems
-
-
-def residual(template_text: str, executing_text: str) -> Counter:
-    """Lines present on one side and not the other (the symmetric difference)."""
-    ct = Counter(template_text.splitlines())
-    ce = Counter(executing_text.splitlines())
-    return (ct - ce) + (ce - ct)
-
-
-def undeclared(
-    template_text: str, executing_text: str, problems: "list[str] | None" = None
-) -> list[str]:
-    """The differing lines that are NOT in the declared layer -- the drift, if any.
-
-    A line is declared when a `DECLARED` regex matches it OR it falls inside a resolved
-    block ON THE SIDE IT CAME FROM. The sides are filtered separately because a
-    replacement's two halves live in different texts: matching a template-side block
-    against an executing-only line would declare a line the block never contained.
-    """
-    tpl_blocks, exe_blocks, block_problems = declared_blocks(template_text, executing_text)
-    if problems is not None:
-        problems.extend(block_problems)
-    ct = Counter(template_text.splitlines())
-    ce = Counter(executing_text.splitlines())
-    drift: list[str] = []
-    for line in ct - ce:
-        if declared_class(line) is not None or line in tpl_blocks:
-            continue
-        drift.append(line)
-    for line in ce - ct:
-        if declared_class(line) is not None or line in exe_blocks:
-            continue
-        drift.append(line)
-    return sorted(drift)
-
-
-def controls(template_text: str) -> list[str]:
-    """Non-vacuity. The predicate must BITE on an undeclared line and PASS on identity."""
-    problems: list[str] = []
-
-    base = template_text if template_text.endswith("\n") else template_text + "\n"
-    synthetic = base + "SOMETHING_UNDECLARED = 1\n"
-    bites = undeclared(template_text, synthetic)
-    if bites != ["SOMETHING_UNDECLARED = 1"]:
+    cands = info.get("candidates") or []
+    if not info.get("measured") or info.get("ambiguous") or len(cands) != 1:
         problems.append(
-            "mutation control: an undeclared synthetic line was NOT flagged "
-            f"(got {bites!r}) -- the predicate cannot bite, so its clean verdict means nothing"
+            "the backend's predicate no longer resolves exactly ONE candidate: "
+            f"measured={info.get('measured')} ambiguous={info.get('ambiguous')} "
+            f"candidates={cands!r} -- the answer backend wants exactly one and exits 127 "
+            f"on any other count ({info.get('why') or 'no reason given'})"
         )
-
-    if undeclared(template_text, template_text):
+    resolved = candidate.resolve()
+    if TEMPLATE_TOOLS.resolve() not in resolved.parents:
         problems.append(
-            "identity control: byte-identical texts were flagged -- an empty difference "
-            "is a subset and MUST pass (#188: the gate stays green once adoption completes)"
+            "the copy an owner's tap executes is NOT under "
+            f"{TEMPLATE_TOOLS.relative_to(REPO)}/: {resolved} -- the register has ONE home "
+            "since 2026-12-31, so a path resolved outside it is a second home reappearing, "
+            "not a comparison this gate can make"
         )
-
-    # BLOCK CONTROL -- a declared block must NOT become a hole in the predicate. Two
-    # arms, because a block can fail in two directions: it can swallow a line OUTSIDE
-    # itself (the declaration wider than the defect), and it can silently stop
-    # applying when its anchors move (a declaration that bounds nothing while the
-    # verdict reads clean).
-    tpl_blocks, exe_blocks, block_problems = declared_blocks(template_text, template_text)
-    if not tpl_blocks:
+    elif resolved != TEMPLATE_HOME.resolve():
         problems.append(
-            "block control: no template-side block resolved against the live home -- the "
-            "declaration bounds nothing, so the gate cannot say what it is excusing"
+            "the copy an owner's tap executes is not the ONE home: "
+            f"{resolved} != {TEMPLATE_HOME.relative_to(REPO)}"
         )
-    # A line OUTSIDE every resolved region must still bite. Placed at the TOP, not the
-    # end: a block whose end anchor is near EOF would otherwise contain the synthetic
-    # line and the arm would pass for the wrong reason.
-    outside = "SOMETHING_OUTSIDE_A_BLOCK = 1\n" + (
-        template_text if template_text.endswith("\n") else template_text + "\n"
-    )
-    if undeclared(template_text, outside) != ["SOMETHING_OUTSIDE_A_BLOCK = 1"]:
+    if not candidate.is_file():
         problems.append(
-            "block control: a line OUTSIDE every declared block was NOT flagged "
-            f"(got {undeclared(template_text, outside)!r}) -- the block has widened the "
-            "predicate into a hole, so a clean verdict proves nothing about the rest of "
-            "the file"
+            f"the copy an owner's tap executes is not a regular file: {resolved}"
         )
-    # And a block whose anchors have gone must REPORT, not pass.
-    moved = template_text.replace("RENDER_MANIFEST_SRC", "SOMETHING_ELSE", 1)
-    _, _, moved_problems = declared_blocks(moved, moved)
-    if not moved_problems:
+    elif not os.access(str(candidate), os.X_OK):
         problems.append(
-            "block control: a block with a REMOVED anchor reported no problem -- a "
-            "declaration whose region has moved would silently bound nothing"
+            f"the copy an owner's tap executes is not executable: {resolved}"
         )
     return problems
 
 
-def _uncommitted_divergence(executing: Path, executing_text: str) -> str | None:
-    """Why the executing copy's COMMITTED state differs from its working tree, or None.
+def one_home_controls(candidate: Path, info: dict) -> list[str]:
+    """Non-vacuity. Each arm must BITE on the fact it guards AND pass on the live facts."""
+    problems: list[str] = []
+    if not candidate.is_file():
+        # Without a live file every arm below bites for the wrong reason, so say so and
+        # stop rather than reporting a control that proved nothing.
+        return [
+            "control: the answering copy is not a readable file, so the arms below could "
+            f"not be exercised: {candidate}"
+        ]
+    live = one_home_problems(candidate, info)
+    if live:
+        problems.extend(live)
 
-    None covers three states that are NOT this defect and must not be reported as it:
-    the copy is outside a git repository (a member factory's vendored tree), git is
-    unavailable, or the file is untracked in its repo. In each case there is no
-    committed state to compare against, so this leg says nothing rather than guessing.
-    """
-    import subprocess
-
-    try:
-        repo = subprocess.run(
-            ["git", "-C", str(executing.parent), "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, timeout=30,
+    # ARM 1 -- a SECOND copy reappearing must be seen.
+    two = dict(info, candidates=[str(TEMPLATE_HOME), "/tmp/second-home/questions"])
+    if not any("exactly ONE candidate" in p for p in one_home_problems(candidate, two)):
+        problems.append(
+            "control: a TWO-candidate result was NOT flagged -- the arm that catches a "
+            "second copy reappearing cannot bite"
         )
-        if repo.returncode != 0:
-            return None
-        root = repo.stdout.strip()
-        if not root:
-            return None
-        rel = str(executing.resolve().relative_to(Path(root).resolve()))
-        head = subprocess.run(
-            ["git", "-C", root, "show", f"HEAD:{rel}"],
-            capture_output=True, text=True, timeout=60,
-        )
-        if head.returncode != 0:
-            return None
-        if head.stdout == executing_text:
-            return None
-        import hashlib
-        want = hashlib.sha256(executing_text.encode("utf-8")).hexdigest()[:12]
-        got = hashlib.sha256(head.stdout.encode("utf-8")).hexdigest()[:12]
-        return (
-            f"{rel} in {root} -- worktree sha256 {want} != HEAD sha256 {got} "
-            f"(HEAD is {_short_head(root)})"
-        )
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
 
-
-def _short_head(root: str) -> str:
-    """HEAD's short sha, or 'unknown' -- a label, never a verdict."""
-    import subprocess
-
-    try:
-        out = subprocess.run(
-            ["git", "-C", root, "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, timeout=30,
+    # ARM 2 -- the durable leg: a path outside TEMPLATE/tools must RED, naming the path.
+    elsewhere = Path("/tmp/elsewhere/questions")
+    outside = one_home_problems(
+        elsewhere,
+        dict(info, resolved=str(elsewhere), candidates=[str(elsewhere)]),
+    )
+    if not any("NOT under" in p and "/tmp/elsewhere/questions" in p for p in outside):
+        problems.append(
+            "control: a path OUTSIDE TEMPLATE/tools was NOT flagged with its own path "
+            f"(got {outside!r}) -- the durable leg cannot bite"
         )
-        return out.stdout.strip() or "unknown"
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
+
+    # ARM 3 -- a non-file in place of the copy must be named as one.
+    not_file = one_home_problems(
+        TEMPLATE_TOOLS,
+        dict(info, resolved=str(TEMPLATE_TOOLS), candidates=[str(TEMPLATE_TOOLS)]),
+    )
+    if not any("not a regular file" in p for p in not_file):
+        problems.append(
+            "control: a directory in place of the copy was NOT flagged as a non-file "
+            f"(got {not_file!r})"
+        )
+    return problems
 
 
 def main() -> int:
@@ -581,15 +506,8 @@ def main() -> int:
         return 1
     template_text = TEMPLATE_HOME.read_text(encoding="utf-8")
 
-    problems = controls(template_text)
-    if problems:
-        for problem in problems:
-            print(f"FAIL: {problem}")
-        return 1
-    print("controls: bites on an undeclared line; passes on identity (empty difference)")
-
     try:
-        import kit_census  # the census owns HOW the executing copy is resolved
+        import kit_census  # the census owns HOW the answering copy is resolved
     except Exception as exc:  # a broken import is a hard error, never a silent pass
         print(f"questions-homes gate ERROR: cannot import tools/kit_census.py: {exc!r}")
         return 1
@@ -604,60 +522,34 @@ def main() -> int:
     executing = Path(info["resolved"])
     executing_text = executing.read_text(encoding="utf-8")
 
-    # THE WORKING TREE IS NOT THE ADOPTION (#627, measured 2026-11-07). The backend
-    # EXECUTES whatever sits at this path, so reading it describes live BEHAVIOUR --
-    # but a fix present only in an uncommitted working tree is one `git checkout`
-    # from being erased, and a gate that reads the worktree alone calls that clean.
-    # Measured on this very fix: HEAD 5a6b4585 still carried the pre-#627
-    # three-part blob while the worktree read the TITLE-only predicate, so a green
-    # verdict here rested on work that existed in no commit. Reported as a FAIL
-    # rather than a note: the debt is the same one this gate exists to make
-    # visible, and it clears when the owning lane commits.
-    inflight = _uncommitted_divergence(executing, executing_text)
-    if inflight:
-        print(f"FAIL: the executing copy's fix is UNCOMMITTED -- {inflight}")
-        print("  the backend runs this working tree, so the behaviour IS fixed; but a")
-        print("  `git checkout` in that repository silently re-arms the defect and this")
-        print("  gate would go green on work that exists in no commit. Adoption lands")
-        print("  when the owning lane commits it, not when its worktree changes.")
-        return 1
-    diff = residual(template_text, executing_text)
-    block_problems: list[str] = []
-    bad = undeclared(template_text, executing_text, block_problems)
-    if block_problems:
-        for problem in block_problems:
+    problems = one_home_controls(executing, info)
+    if problems:
+        for problem in problems:
             print(f"FAIL: {problem}")
         return 1
+    print(
+        "controls: the one home holds, and a second candidate / a path outside "
+        "TEMPLATE/tools / a non-file candidate each BITE"
+    )
 
-    # UTF-8 BYTE counts, not character counts: the homes carry em-dashes, and a
-    # character count understates the file a ` B` label claims to report.  Hoisted
-    # into locals because nesting same-type quotes in an f-string is PEP 701
-    # (Python 3.12+) and this gate ships to member factories of unknown interpreter.
+    # UTF-8 BYTE counts, not character counts: the homes carry em-dashes, and a character
+    # count understates the file a ` B` label claims to report.
     template_bytes = len(template_text.encode("utf-8"))
     executing_bytes = len(executing_text.encode("utf-8"))
     print(f"template home : {TEMPLATE_HOME.relative_to(REPO)} ({template_bytes} B)")
     print(f"executing home: {executing} ({executing_bytes} B)")
-    print(f"population    : {len(diff)} differing line(s) examined")
-
-    if bad:
-        print(f"\nFAIL: {len(bad)} line(s) diverge OUTSIDE the declared parameter layer:")
-        for line in bad:
-            print(f"  {line!r}")
-        print("\nEither the fix belongs on BOTH homes, or the divergence must be DECLARED")
-        print("in this gate (PARAMETER_LAYER / LOCAL_FIXES) and named in #188.")
-        return 1
-
     print(
-        "OK: the difference is confined to the declared layer "
-        f"({len(PARAMETER_LAYER)} parameter entries + {len(LOCAL_FIXES)} named local fix"
-        f" + {len(LOCAL_BLOCKS)} declared block(s))"
+        f"population    : {len(info['candidates'])} answering copy(ies) resolved -- "
+        f"exactly ONE candidate under {info['cli_root']}, ambiguous={info['ambiguous']}"
     )
-    # Each region is printed, not merely excused: a block that reads clean and says
-    # nothing is how a real divergence becomes invisible.
-    for entry in LOCAL_BLOCKS:
-        print(f"     DECLARED BLOCK (variant region): {entry['label']}")
-    if not diff:
-        print("     (the homes are byte-identical -- an empty difference is a subset)")
+    print("OK: the one home holds -- the executing copy IS the template")
+    print(
+        f"     one home: the executing copy IS the template -- {executing.resolve()}"
+        f" ({template_bytes} B; ONE home since 2026-12-31, so there is no second copy for "
+        "this gate to diff -- a path outside TEMPLATE/tools is a RED, the backend answers "
+        "127 on any count but one, and the two-home declarations are RETIRED, see "
+        "RETIRED_LOCAL_BLOCKS)"
+    )
     return 0
 
 
