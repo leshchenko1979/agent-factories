@@ -349,15 +349,17 @@ SEEDS = frozenset({
 # heuristic over file content would be a second copy of the manifest, which is the drift
 # this file exists to prevent.
 #
-# The first member, and the measurement that settles it: `tools/questions` defaults its
-# store to `<profile home>/questions/open.json`, profile defaulting to `ops` -- the box-wide
-# register every lane reads and writes. Three generations of that tool sat on this box at
-# the ruling (template 6374 lines carrying the #494 retraction contract; ai-antispam 4660
-# with ZERO `clear_answer` calls and a selftest asserting `withdrawn_at` must NOT exist, the
-# inverse of current law; miidas 3721, stamping `withdrawn_at` with no `clear_answer`), and
-# all three write the same file.
+# The first member, and the measurement that settles it: `tools/questions` resolves its
+# store to ONE box-wide home -- `~/oc-questions/state` (ONE_HOME_STORE), with
+# `OC_QUESTIONS_DIR` as the operator override and the old `<profile home>/questions` kept
+# only as a LEGACY fallback that prints a migration note. The box-wide register every lane
+# reads and writes. Three generations of that tool sat on this box at the ruling (template
+# 6374 lines carrying the #494 retraction contract; ai-antispam 4660 with ZERO
+# `clear_answer` calls and a selftest asserting `withdrawn_at` must NOT exist, the inverse
+# of current law; miidas 3721, stamping `withdrawn_at` with no `clear_answer`), and all
+# three write the same file.
 SHARED_SURFACES = frozenset({
-    "TEMPLATE/tools/questions",   # writes <profile home>/questions/open.json (box-wide)
+    "TEMPLATE/tools/questions",   # writes ~/oc-questions/state/open.json (box-wide)
 })
 
 # THE ANCHOR DECLARATION -- which shipped paths are a SHARED-SURFACE's satellite, and are
